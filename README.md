@@ -24,10 +24,15 @@ Python（Streamlit / NetworkX / Typer）+ 前端 React（Vite + TypeScript）。
 
 ```bash
 python ai_cli.py --help
+python ai_cli.py analyze sample.txt --book sanguo --output sample
 streamlit run app.py
 ```
 
-## 环境变量（审计后新增）
+请先将 `sample.txt` 换成本机 UTF-8 文本。CLI 和上传接口均使用严格人物词典，支持 `hongloumeng`、`sanguo`、`shuihu` 和 `longzu`。旧界面中的“自动推断”和“西游记”没有对应词典，现已移除。非空短句会保留。CLI 在 `outputs/` 写入同名 HTML、JSON 报告，重名会增加序号。`--output` 只接受文件名前缀。
+
+**数据去向**　CLI 和上传分析任务读取环境变量及 `.env`。设置 `DEEPSEEK_API_KEY` 后将启用远程模型，分析内容可能发往外部服务。处理敏感文本前请确认未配置该变量。SQLite 保存任务状态与已生成的结果，进程退出不会自动恢复未完成的计算。
+
+## 环境变量
 
 | 变量 | 默认 | 作用 |
 |---|---|---|
@@ -35,7 +40,7 @@ streamlit run app.py
 | `MAX_UPLOAD_MB` | `5` | 上传 txt 上限，超了返回 413，不会整份读进内存 |
 | `TASKS_DB_PATH` | `tasks.db` | 任务状态 SQLite 路径。原来是进程内 dict：多 worker 不共享、重启即丢 |
 
-> 说明：SQLite 只解决"重启不丢"。多 worker / 多实例部署仍应换 Redis/Postgres 或独立任务队列。
+> 说明：SQLite 能持久化任务记录。多 worker / 多实例部署仍应换 Redis/Postgres 或独立任务队列。
 
 ## 质量与回归（2026-11-11 迭代）
 

@@ -1,6 +1,7 @@
 import json
 import os
 import sqlite3
+from threading import RLock
 import uuid
 import time
 from typing import Dict, Any, Optional
@@ -10,7 +11,7 @@ from pydantic import BaseModel
 from dotenv import load_dotenv
 
 from src.pipeline import NarrativePipeline
-from src.base.character_dict import get_character_dict, get_character_mapping
+from src.base.character_dict import DICT_MAP, get_character_dict, get_character_mapping
 from src.network import LLMRelationshipExtractor, RelationshipExtractor
 from src.character import LLMCharacterProfiler, CharacterProfiler
 from src.narrative import LLMNarrativeGenerator, NarrativeGenerator
@@ -61,6 +62,7 @@ class TaskStore:
     """
 
     def __init__(self, path: str):
+        self._lock = RLock()
         self.path = path
         self._conn = sqlite3.connect(path, check_same_thread=False)
         self._conn.execute(
@@ -69,27 +71,34 @@ class TaskStore:
         self._conn.commit()
 
     def create(self, task: Dict[str, Any]) -> None:
+        with self._lock, self._conn:
+            self._write(task)
+
+    def _write(self, task: Dict[str, Any]) -> None:
         self._conn.execute(
             "INSERT OR REPLACE INTO tasks (task_id, data) VALUES (?, ?)",
             (task["task_id"], json.dumps(task, ensure_ascii=False)),
         )
-        self._conn.commit()
 
     def get(self, task_id: str) -> Optional[Dict[str, Any]]:
-        row = self._conn.execute(
-            "SELECT data FROM tasks WHERE task_id = ?", (task_id,)
-        ).fetchone()
-        return json.loads(row[0]) if row else None
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT data FROM tasks WHERE task_id = ?", (task_id,)
+            ).fetchone()
+            return json.loads(row[0]) if row else None
 
     def update(self, task_id: str, **fields: Any) -> None:
-        task = self.get(task_id)
-        if task is None:
-            return
-        task.update(fields)
-        self.create(task)
+        with self._lock, self._conn:
+            # Acquire the SQLite writer lock before reading the existing fields.
+            self._conn.execute("BEGIN IMMEDIATE")
+            task = self.get(task_id)
+            if task is not None:
+                task.update(fields)
+                self._write(task)
 
     def close(self) -> None:
-        self._conn.close()
+        with self._lock:
+            self._conn.close()
 
 
 TASKS_DB_PATH = os.getenv("TASKS_DB_PATH", "tasks.db")
@@ -121,7 +130,7 @@ def run_analysis_task(task_id: str, text: str, book_name: str):
         tasks_db.update(task_id, status="processing", message="正在初始化 AI 引擎...")
         
         # 将文本拆分为段落
-        paragraphs = [p.strip() for p in text.split('\n') if len(p.strip()) > 5]
+        paragraphs = [p.strip() for p in text.splitlines() if p.strip()]
         
         # 初始化 Pipeline
         llm_api_key = os.getenv("DEEPSEEK_API_KEY")
@@ -152,7 +161,7 @@ def run_analysis_task(task_id: str, text: str, book_name: str):
         
         # 运行分析 (这里如果需要真实进度条，需重构 pipeline.run 支持 callback，目前为了 MVP 简化处理)
         # TODO: 注入进度回调 callback 给 pipeline
-        results = pipeline.run(paragraphs, verbose=False)
+        results = pipeline.run(paragraphs, book=book_name, verbose=False)
         
         tasks_db.update(
             task_id,
@@ -160,7 +169,7 @@ def run_analysis_task(task_id: str, text: str, book_name: str):
             progress=100.0,
             message="分析完成",
             completed_at=time.time(),
-            results=results.model_dump(),
+            results=results.model_dump(mode="json"),
         )
         
     except Exception as e:
@@ -174,7 +183,10 @@ async def upload_and_analyze(
     book: str = Form("hongloumeng")
 ):
     """上传文本文件并创建分析任务"""
-    if not file.filename.endswith(".txt"):
+    book = book.strip().lower()
+    if book not in DICT_MAP:
+        raise HTTPException(status_code=400, detail="Unknown book. Choose " + ", ".join(DICT_MAP))
+    if not (file.filename or "").lower().endswith(".txt"):
         raise HTTPException(status_code=400, detail="Only .txt files are supported currently.")
 
     # 先按上限+1 字节读，超了就 413，不把超大文件整个吞进内存
@@ -186,13 +198,15 @@ async def upload_and_analyze(
             detail=f"文件超过 {MAX_UPLOAD_MB} MB 上限（可用 MAX_UPLOAD_MB 调整）",
         )
     try:
-        text = content.decode("utf-8")
+        text = content.decode("utf-8-sig")
     except UnicodeDecodeError:
         try:
             text = content.decode("gbk")
-        except:
+        except UnicodeDecodeError:
             raise HTTPException(status_code=400, detail="Failed to decode file. Please ensure it is UTF-8 or GBK encoded.")
     
+    if not text.strip():
+        raise HTTPException(status_code=400, detail="No non-empty paragraphs.")
     task_id = str(uuid.uuid4())
     current_time = time.time()
     

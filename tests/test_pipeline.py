@@ -39,7 +39,7 @@ TEST_TEXTS = [
 ]
 
 
-def test_ner():
+def _check_ner():
     """Phase 1: 测试 NER（词典模式，不依赖 spaCy 模型）"""
     ner = NamedEntityRecognizer(
         strict_dict_mode=True, character_names=TEST_NAMES
@@ -56,26 +56,27 @@ def test_alias(raw_characters):
     resolver = CharacterAliasResolver()
     groups = resolver.resolve_aliases("\n".join(TEST_TEXTS), raw_characters)
     print(f"  [PASS] Alias: 发现 {len(groups)} 个别名组")
+    assert groups == [], "样本文本仅含三个不同姓名，不应合并"
     for g in groups:
         print(f"    {g['canonical_name']} → {g['aliases']}")
-    return groups
 
 
-def test_relations(characters):
+def _check_relations(characters):
     """Phase 2: 测试关系抽取"""
     extractor = RelationshipExtractor()
     relations = extractor.extract_relations_with_sentiment(
         "\n".join(TEST_TEXTS), characters
     )
+    raw_relations = relations
     relations = [r.model_dump() if hasattr(r, "model_dump") else r for r in relations]
     assert len(relations) > 0, "应抽取到关系"
     print(f"  [PASS] Relations: 抽取 {len(relations)} 条关系")
     for r in relations[:3]:
         print(f"    {r['source']} - {r['target']}: {r['type']}")
-    return relations
+    return raw_relations
 
 
-def test_network(rel_objs):
+def _check_network(rel_objs):
     """Phase 2: 测试网络构建"""
     builder = CharacterNetworkBuilder()
     G = builder.build_network(rel_objs)
@@ -88,18 +89,19 @@ def test_network(rel_objs):
     return builder
 
 
-def test_timeline(characters):
+def _check_timeline(characters):
     """Phase 3: 测试时间线"""
     extractor = TimelineExtractor()
     events = extractor.extract_events(TEST_TEXTS, characters)
+    raw_events = events
     events = [e.model_dump() if hasattr(e, "model_dump") else e for e in events]
     assert len(events) > 0
     timed = [e for e in events if e.get("time")]
     print(f"  [PASS] Timeline: {len(events)} 事件, {len(timed)} 有时间信息")
-    return events
+    return raw_events
 
 
-def test_causal(event_objs):
+def _check_causal(event_objs):
     """Phase 3: 测试因果分析"""
     analyzer = CausalChainAnalyzer()
     chains = analyzer.analyze_causal_chains(event_objs)
@@ -114,10 +116,11 @@ def test_causal(event_objs):
     return chains, arc
 
 
-def test_profiler(characters):
+def _check_profiler(characters):
     """Phase 4: 测试人物刻画"""
     profiler = CharacterProfiler()
     profiles = profiler.profile_all(characters, TEST_TEXTS)
+    raw_profiles = profiles
     profiles = [p.model_dump() if hasattr(p, "model_dump") else p for p in profiles]
     assert len(profiles) > 0
     for p in profiles:
@@ -126,7 +129,7 @@ def test_profiler(characters):
     print(f"  [PASS] Profiler: {len(profiles)} 个人物画像")
     for p in profiles:
         print(f"    {p['name']}: {p['role_in_story']} - {p['personality_summary'][:60]}")
-    return profiles
+    return raw_profiles
 
 
 def test_dynamics(rel_objs):
@@ -135,7 +138,6 @@ def test_dynamics(rel_objs):
     evolution = analyzer.analyze_from_relations(rel_objs)
     assert len(evolution) > 0
     print(f"  [PASS] Dynamics: {len(evolution)} 组关系动态")
-    return evolution
 
 
 def test_destiny(profile_objs, arc):
@@ -143,13 +145,13 @@ def test_destiny(profile_objs, arc):
     from src.models import NarrativeArc
     predictor = DestinyPredictor()
     arc_obj = arc if not isinstance(arc, dict) else NarrativeArc(**arc)
+    assert profile_objs
     for p in profile_objs:
         result = predictor.predict_destiny(p, arc_obj)
         # 模块返回 DestinyPrediction，旧断言当 dict 用
         assert hasattr(result, "character") or "character" in result
         assert hasattr(result, "overall_outlook") or "overall_outlook" in result
     print(f"  [PASS] Destiny: {len(profile_objs)} 个人物命运预测完成")
-    return True
 
 
 def test_generator(results_dict):
@@ -166,7 +168,6 @@ def test_generator(results_dict):
         assert len(bio) > 0
 
     print(f"  [PASS] Generator: 标题={summary['title']}, 故事长度={len(story)} 字符")
-    return summary, story
 
 
 def test_pipeline():
@@ -190,7 +191,30 @@ def test_pipeline():
 
     print(f"  [PASS] Pipeline: {quick['num_characters']} 人物, "
           f"主角={quick['main_character']}, {quick['num_events']} 事件")
-    return results
+
+
+def test_ner():
+    _check_ner()
+
+
+def test_relations(characters):
+    _check_relations(characters)
+
+
+def test_network(rel_objs):
+    _check_network(rel_objs)
+
+
+def test_timeline(characters):
+    _check_timeline(characters)
+
+
+def test_causal(event_objs):
+    _check_causal(event_objs)
+
+
+def test_profiler(characters):
+    _check_profiler(characters)
 
 
 def run_all():
@@ -200,22 +224,22 @@ def run_all():
 
     # Phase 1
     print("\n[Phase 1] 基础提取")
-    chars = test_ner()
+    chars = _check_ner()
     test_alias(chars)
 
     # Phase 2
     print("\n[Phase 2] 关系网络")
-    relations = test_relations(chars)
-    builder = test_network(relations)
+    relations = _check_relations(chars)
+    builder = _check_network(relations)
 
     # Phase 3
     print("\n[Phase 3] 情节重构")
-    events = test_timeline(chars)
-    chains, arc = test_causal(events)
+    events = _check_timeline(chars)
+    chains, arc = _check_causal(events)
 
     # Phase 4
     print("\n[Phase 4] 人物刻画")
-    profiles = test_profiler(chars)
+    profiles = _check_profiler(chars)
     test_dynamics(relations)
 
     # Phase 5
@@ -224,9 +248,9 @@ def run_all():
 
     # 构建综合结果给 generator
     results_dict = {
-        "network_analysis": builder.analyze_network(),
-        "profiles": profiles,
-        "events": events,
+        "network_analysis": builder.analyze_network().model_dump(),
+        "profiles": [p.model_dump() for p in profiles],
+        "events": [e.model_dump() for e in events],
         "causal_chains": chains,
         "narrative_arc": arc,
     }

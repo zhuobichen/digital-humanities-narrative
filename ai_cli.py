@@ -1,12 +1,13 @@
 """数字人文叙事 AI CLI (Command Line Interface)
 
 一个优雅的、基于命令行的 AI 叙事分析工具。
-由大语言模型（模拟）驱动，在终端中提供极其美观的排版、动画与分析报告。
+配置 DEEPSEEK_API_KEY 后会向模型服务发送分析内容。
 """
 
 import time
 import os
-import json
+from pathlib import Path
+from itertools import count
 import typer
 from dotenv import load_dotenv
 from rich.console import Console
@@ -18,7 +19,7 @@ from rich.layout import Layout
 from rich import print as rprint
 
 from src.pipeline import NarrativePipeline
-from src.base.character_dict import get_character_dict, get_character_mapping
+from src.base.character_dict import DICT_MAP, get_character_dict, get_character_mapping
 from src.network import LLMRelationshipExtractor, RelationshipExtractor
 from src.character import LLMCharacterProfiler, CharacterProfiler
 from src.narrative import LLMNarrativeGenerator, NarrativeGenerator
@@ -85,13 +86,11 @@ def run_analysis(texts: list[str], book_name: str = "hongloumeng") -> NarrativeA
             strict_dict_mode=True,
             explicit_mapping=get_character_mapping(book_name)
         )
-        time.sleep(1) # 模拟思考停顿
         progress.update(task1, completed=True, visible=False)
         
         # 步骤 2: 实体抽取
         task2 = progress.add_task("[magenta]正在深度阅读文本并进行实体与关系抽取...", total=None)
-        results = pipeline.run(texts, verbose=False)
-        time.sleep(1.5)
+        results = pipeline.run(texts, book=book_name, verbose=False)
         progress.update(task2, completed=True, visible=False)
         
     return results
@@ -159,6 +158,33 @@ def render_destiny_panels(destiny_predictions: dict[str, DestinyPrediction]):
         )
         console.print(panel)
 
+def save_reports(results, html_prefix, json_prefix):
+    """Never replace an earlier run, even when two exports share a second."""
+    folder = Path("outputs")
+    folder.mkdir(parents=True, exist_ok=True)
+    stamp = time.strftime("%Y%m%d_%H%M%S")
+    payload = results.model_dump_json(indent=2)
+    page = console.export_html()
+    for index in count():
+        suffix = stamp if index == 0 else f"{stamp}_{index}"
+        html_path = folder / f"{html_prefix}_{suffix}.html"
+        json_path = folder / f"{json_prefix}_{suffix}.json"
+        created = []
+        try:
+            with html_path.open("x", encoding="utf-8") as html:
+                created.append(html_path)
+                with json_path.open("x", encoding="utf-8") as data:
+                    created.append(json_path)
+                    data.write(payload)
+                    html.write(page)
+            return html_path, json_path
+        except BaseException as error:
+            for path in created:
+                path.unlink(missing_ok=True)
+            if not isinstance(error, FileExistsError):
+                raise
+
+
 @app.command()
 def demo():
     """运行《红楼梦》大观园内置示例"""
@@ -189,22 +215,8 @@ def demo():
     story_md = results.story
     console.print(Panel(Markdown(story_md), border_style="yellow"))
     
-    # 优雅处理：自动导出分析报告
-    export_dir = "outputs"
-    os.makedirs(export_dir, exist_ok=True)
-    
-    timestamp = time.strftime("%Y%m%d_%H%M%S")
-    html_path = os.path.join(export_dir, f"report_{timestamp}.html")
-    json_path = os.path.join(export_dir, f"data_{timestamp}.json")
-    
-    # 导出富文本 HTML（包含所有颜色和表格）
-    console.save_html(html_path)
-    
-    # 导出原始 JSON 数据供下游使用
-    with open(json_path, "w", encoding="utf-8") as f:
-        # 使用 pydantic 的 model_dump_json
-        f.write(results.model_dump_json(indent=2))
-        
+    html_path, json_path = save_reports(results, "report", "data")
+
     console.print(f"\n[bold green]✅ 报告已完整保存，防止终端截断：[/bold green]")
     console.print(f"  📄 网页版阅读报告: [link=file://{os.path.abspath(html_path)}]{html_path}[/link]")
     console.print(f"  💾 结构化数据导出: [link=file://{os.path.abspath(json_path)}]{json_path}[/link]")
@@ -217,29 +229,32 @@ def analyze(
     output_name: str = typer.Option(None, "--output", "-o", help="自定义输出文件前缀"),
     book: str = typer.Option("hongloumeng", "--book", "-b", help="指定书籍词典 (如 hongloumeng, longzu, sanguo)"),
 ):
-    """分析指定的文本文件"""
-    import os
-    if not os.path.exists(file_path):
-        console.print(f"[bold red]错误：文件 {file_path} 不存在！[/bold red]")
-        raise typer.Exit(code=1)
-        
-    with open(file_path, "r", encoding="utf-8") as f:
-        text = f.read()
-        
-    paragraphs = [p.strip() for p in text.split('\n') if len(p.strip()) > 5]
+    """分析 UTF-8 文本。配置 DEEPSEEK_API_KEY 后会向模型服务发送分析内容。"""
+    book = book.strip().lower()
+    if book not in DICT_MAP:
+        raise typer.BadParameter("可用词典为 " + ", ".join(DICT_MAP), param_hint="--book")
+    prefix = output_name if output_name is not None else Path(file_path).stem
+    if not prefix.strip() or prefix in {".", ".."} or any(c in prefix for c in "/\\:\0"):
+        raise typer.BadParameter("请使用文件名前缀，不能包含目录。", param_hint="--output")
+    try:
+        text = Path(file_path).read_text(encoding="utf-8-sig")
+    except (OSError, UnicodeError) as error:
+        console.print(f"读取 UTF-8 文本失败：{error}", markup=False)
+        raise typer.Exit(code=1) from error
+    paragraphs = [p.strip() for p in text.splitlines() if p.strip()]
+    if not paragraphs:
+        raise typer.BadParameter("文本没有可分析的非空段落。", param_hint="file_path")
     console.print(f"[cyan]已加载文本，共 {len(paragraphs)} 个有效段落。使用的知识库词典: {book}[/cyan]")
     
     # 成本估算与安全拦截
     total_chars = len(text)
     estimated_tokens = int(total_chars * 1.5)  # 中文 token 估算
-    # 假设价格 (DeepSeek 为例，价格很低，但 GPT-4 较高)
-    estimated_cost = (estimated_tokens / 1000000) * 1.0  # 假设 1元/百万 token
     
     if total_chars > 100000:
         console.print(f"\n[bold yellow]⚠️ 警告：检测到超长文本 ({total_chars} 字)！[/bold yellow]")
         console.print(f"  - 预估 Token 消耗：约 {estimated_tokens:,} tokens")
         console.print(f"  - 预估分析耗时：约 {int(total_chars / 50000)} ~ {int(total_chars / 20000)} 分钟")
-        console.print("  - [dim]注：系统已开启本地缓存与断点续传，中途断开进度不会丢失。[/dim]")
+        console.print("  - [dim]注：请保留源文件。中断后可能需要重新运行。[/dim]")
         
         confirm = typer.confirm("是否确认继续执行深度分析？")
         if not confirm:
@@ -256,20 +271,8 @@ def analyze(
     console.print("\n[bold yellow]📖 AI 结构化故事重构[/bold yellow]")
     console.print(Panel(Markdown(results.story), border_style="yellow"))
     
-    # 自动保存
-    export_dir = "outputs"
-    os.makedirs(export_dir, exist_ok=True)
-    
-    prefix = output_name if output_name else os.path.splitext(os.path.basename(file_path))[0]
-    timestamp = time.strftime("%Y%m%d_%H%M%S")
-    
-    html_path = os.path.join(export_dir, f"{prefix}_{timestamp}.html")
-    json_path = os.path.join(export_dir, f"{prefix}_{timestamp}.json")
-    
-    console.save_html(html_path)
-    with open(json_path, "w", encoding="utf-8") as f:
-        f.write(results.model_dump_json(indent=2))
-        
+    html_path, json_path = save_reports(results, prefix, prefix)
+
     console.print(f"\n[bold green]✅ 报告已完整保存，防止终端截断：[/bold green]")
     console.print(f"  📄 网页版阅读报告: [link=file://{os.path.abspath(html_path)}]{html_path}[/link]")
     console.print(f"  💾 结构化数据导出: [link=file://{os.path.abspath(json_path)}]{json_path}[/link]")
