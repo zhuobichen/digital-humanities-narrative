@@ -13,7 +13,33 @@ from datetime import datetime
 sys.path.insert(0, os.path.abspath(os.path.dirname(__file__)))
 
 from src.pipeline import NarrativePipeline
-from src.base.character_dict import HONGLOUMENG_CHARACTERS
+from src.base.character_dict import DICT_MAP, get_character_dict
+
+# ==========================================
+# 作品名：与 CLI 的 --book、API 的 book 表单字段同一套键（DICT_MAP）
+# ==========================================
+BOOK_LABELS = {
+    "hongloumeng": "红楼梦",
+    "shuihu": "水浒传",
+    "sanguo": "三国演义",
+    "longzu": "龙族",
+}
+# 与 CLI（--book 默认 hongloumeng）、API（Form 默认 hongloumeng）保持一致的默认值
+DEFAULT_BOOK = "hongloumeng"
+UNNAMED_BOOK = ""
+UNNAMED_BOOK_LABEL = "（不指定 · RAG 记为「未命名文本」）"
+BOOK_CHOICES = [BOOK_LABELS.get(key, key) for key in DICT_MAP] + [UNNAMED_BOOK_LABEL]
+# 默认项排在最前（index=0），页面不改就是 CLI/API 的默认作品
+BOOK_CHOICES = [BOOK_LABELS[DEFAULT_BOOK]] + [
+    label for label in BOOK_CHOICES if label != BOOK_LABELS[DEFAULT_BOOK]]
+
+
+def resolve_book(label: str) -> str:
+    """页面上的作品名选项 → pipeline 的 book 参数（「不指定」→ 空串，保持旧行为）。"""
+    for key in DICT_MAP:
+        if BOOK_LABELS.get(key, key) == label:
+            return key
+    return UNNAMED_BOOK
 
 # ==========================================
 # 页面配置
@@ -155,14 +181,41 @@ def render_radar_chart(profile):
 
 
 # ==========================================
+# 辅助函数：执行一次完整分析
+# ==========================================
+def analyze(text: str, book: str, use_dict: bool, convert_t2s: bool):
+    """按页面上的选择跑一遍流水线，返回 (结果, 关系边)。
+
+    book 必须一路传到 ``pipeline.run``：它决定 RAG 的来源标注（否则记为「未命名文本」）
+    和该作品专属的非人物停用表。CLI 的 ``--book``、API 的 ``book`` 表单字段走的是同一个值。
+    """
+    pipeline = NarrativePipeline(
+        character_names=get_character_dict(book) if use_dict else None,
+        convert_traditional=convert_t2s,
+    )
+    paragraphs = [p.strip() for p in text.split('\n') if p.strip()]
+    results = pipeline.run(paragraphs, book=book, verbose=False)
+    edges = list(pipeline.network_builder.G.edges(data=True)) if pipeline.network_builder.G else None
+    return results, edges
+
+
+# ==========================================
 # 侧边栏：参数配置
 # ==========================================
 with st.sidebar:
     st.title("⚙️ 分析配置")
-    
+
     input_mode = st.radio("选择输入方式", ["使用内置示例 (红楼梦)", "手动输入文本"])
-    
-    use_dict = st.checkbox("启用红楼梦专属人名词典", value=True)
+
+    book_label = st.selectbox(
+        "作品名（用于 RAG 来源标注与作品专属人名过滤）",
+        BOOK_CHOICES,
+        index=0,
+        help="与 CLI --book / API 的 book 参数同名；决定用人名词典和非人物停用表。",
+    )
+    book = resolve_book(book_label)
+
+    use_dict = st.checkbox("启用作品专属人名词典", value=True)
     convert_t2s = st.checkbox("繁体转简体", value=True)
     
     st.markdown("---")
@@ -205,26 +258,16 @@ if st.button("🚀 开始深度分析", type="primary", use_container_width=True
     else:
         with st.spinner("正在运行 NLP 流水线（实体识别 -> 关系抽取 -> 因果分析 -> 画像构建）..."):
             try:
-                # 初始化 Pipeline
-                char_dict = HONGLOUMENG_CHARACTERS if use_dict else None
-                pipeline = NarrativePipeline(
-                    character_names=char_dict,
-                    convert_traditional=convert_t2s
-                )
-                
-                # 分段
-                paragraphs = [p.strip() for p in text_input.split('\n') if p.strip()]
-                
-                # 运行
-                results = pipeline.run(paragraphs, verbose=False)
-                
+                # 运行（作品名一路传到 pipeline.run，与 CLI/API 一致）
+                results, edges = analyze(text_input, book, use_dict, convert_t2s)
+
                 # 将图的边存入 session_state 供 PyEcharts 使用
-                if pipeline.network_builder.G:
-                    st.session_state.G_edges = list(pipeline.network_builder.G.edges(data=True))
-                
+                if edges is not None:
+                    st.session_state.G_edges = edges
+
                 st.session_state.results = results
                 st.success("分析完成！请在下方查看结果。")
-                
+
             except Exception as e:
                 st.error(f"分析过程中发生错误: {str(e)}")
 
