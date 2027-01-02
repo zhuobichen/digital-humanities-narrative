@@ -11,6 +11,7 @@ from .base import NamedEntityRecognizer, CharacterAliasResolver, ChineseTextProc
 from .base.alias_rules import build_explicit_mapping, merge_into_canonical
 from .base.document import Document
 from .base.entity_filter import filter_persons
+from .base.identity_claims import find_identity_claims
 from .base.modality import ASSERTED, count_modalities, filter_asserted
 from .base.offset_map import apply_aliases
 from .network import RelationshipExtractor, LLMRelationshipExtractor, CharacterNetworkBuilder, NetworkVisualizer
@@ -213,6 +214,14 @@ class NarrativePipeline:
             characters = merge_into_canonical(raw_characters, self.explicit_mapping)
         else:
             alias_groups = self.alias_resolver.resolve_aliases(all_text, raw_characters)
+            characters = self.alias_resolver.merge_aliases(raw_characters, alias_groups)
+
+        # 身份揭晓句（「原来阿禾就是林禾」）：字面上毫不相干的两个称呼，只有读到
+        # 揭晓句才知道是同一人。这里把它当成**可撤销的候选**并入别名组，并在
+        # 结果里留痕（identity_claims）；原文一个字都不改。
+        identity_claims = find_identity_claims(all_text, raw_characters) if not self.explicit_mapping else []
+        if identity_claims:
+            alias_groups = _merge_identity_claims(alias_groups, identity_claims)
             characters = self.alias_resolver.merge_aliases(raw_characters, alias_groups)
 
         # 统一文本中的称呼（将别名替换为规范名）。
@@ -659,6 +668,31 @@ def _collect_mentions(
             position = quote.find(name, position + 1)
     mentions.sort(key=lambda item: item["span"])
     return mentions
+
+
+def _merge_identity_claims(alias_groups, claims) -> list[dict]:
+    """把「原来 A 就是 B」的结论并进别名组（B 当规范名）。
+
+    - B 已在某组里当规范名 → 把 A 加进该组；
+    - A 已在某组里当别名 → 该组的规范名保持不变，B 也并进来；
+    - 都没有 → 新建一组 {canonical: B, aliases: [A]}。
+    """
+    groups = [dict(g, aliases=list(g.get("aliases") or [])) for g in alias_groups]
+    for claim in claims:
+        target = next((g for g in groups if g["canonical_name"] == claim.canonical), None)
+        if target is None:
+            # A 作为别名出现在别处时，沿用那一组的规范名，避免把已合并的组拆开
+            owner = next((g for g in groups if claim.alias in g.get("aliases", [])), None)
+            if owner is not None:
+                if claim.canonical not in owner["aliases"]:
+                    owner["aliases"].append(claim.canonical)
+                continue
+            target = {"canonical_name": claim.canonical, "aliases": [claim.alias]}
+            groups.append(target)
+            continue
+        if claim.alias not in target["aliases"]:
+            target["aliases"].append(claim.alias)
+    return groups
 
 
 def _analysis_notes(characters: list[str], events: list, relations: list,

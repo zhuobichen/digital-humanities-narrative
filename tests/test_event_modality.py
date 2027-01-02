@@ -107,7 +107,9 @@ def test_conditional_sentence_is_labelled_and_kept_out_of_the_asserted_set():
     assert conditional[0] not in [
         e for e in result.events if e.modality == ASSERTED
     ]
-    assert result.modality_counts == {CONDITIONAL: 1, ASSERTED: 3, NEGATED: 1}
+    # 抽取单位下到小句后，条件句的两半各算一条（「若肯救」+「便能和好」）：
+    # 后半句也在条件辖域内，所以 conditional 是 2，而不是 1。
+    assert result.modality_counts == {CONDITIONAL: 2, ASSERTED: 3, NEGATED: 1}
 
 
 def test_negated_minimal_case():
@@ -171,7 +173,7 @@ def test_switch_restores_the_old_include_everything_behaviour():
 
     assert result.include_non_asserted is True
     assert result.relations_excluded == []
-    assert len(result.causal_chains) == len(result.events) == 5
+    assert len(result.causal_chains) == len(result.events) == 6
     assert result.asserted_event_count == 3          # 标注不受开关影响
     assert {rel.modality for rel in result.relations} == {ASSERTED, CONDITIONAL, NEGATED}
 
@@ -181,8 +183,8 @@ def test_quick_analysis_reports_asserted_and_total_separately():
     quick = pipeline.quick_analysis(parse_document(DEMO).paragraph_texts())
 
     assert quick["num_events"] == 3                   # 已发生（求助 / 救了 / 救起）
-    assert quick["num_events_all"] == 5               # 含条件/否定
-    assert quick["modality_counts"] == {CONDITIONAL: 1, ASSERTED: 3, NEGATED: 1}
+    assert quick["num_events_all"] == 6               # 含条件（两半）/否定
+    assert quick["modality_counts"] == {CONDITIONAL: 2, ASSERTED: 3, NEGATED: 1}
 
 
 @pytest.mark.parametrize("sentence,expected", [

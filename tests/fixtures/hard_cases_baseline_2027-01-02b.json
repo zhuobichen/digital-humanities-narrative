@@ -1,0 +1,194 @@
+{
+  "version": 1,
+  "total": 120,
+  "passed": 105,
+  "by_category": {
+    "同名异人": {
+      "passed": 6,
+      "total": 6
+    },
+    "别名揭晓": {
+      "passed": 5,
+      "total": 6
+    },
+    "零主语": {
+      "passed": 6,
+      "total": 6
+    },
+    "被动句": {
+      "passed": 5,
+      "total": 6
+    },
+    "把字句": {
+      "passed": 6,
+      "total": 6
+    },
+    "转述": {
+      "passed": 4,
+      "total": 6
+    },
+    "否定": {
+      "passed": 4,
+      "total": 6
+    },
+    "条件": {
+      "passed": 5,
+      "total": 6
+    },
+    "愿望": {
+      "passed": 3,
+      "total": 6
+    },
+    "双重否定": {
+      "passed": 6,
+      "total": 6
+    },
+    "倒叙时间": {
+      "passed": 6,
+      "total": 6
+    },
+    "相对时间有锚点": {
+      "passed": 6,
+      "total": 6
+    },
+    "代词与自称": {
+      "passed": 6,
+      "total": 6
+    },
+    "旁人提及": {
+      "passed": 4,
+      "total": 6
+    },
+    "地点与组织": {
+      "passed": 6,
+      "total": 6
+    },
+    "官职称谓": {
+      "passed": 6,
+      "total": 6
+    },
+    "一句多事件": {
+      "passed": 4,
+      "total": 6
+    },
+    "否定+转述": {
+      "passed": 5,
+      "total": 6
+    },
+    "长程共指": {
+      "passed": 6,
+      "total": 6
+    },
+    "主动直陈": {
+      "passed": 6,
+      "total": 6
+    }
+  },
+  "failures": [
+    {
+      "category": "别名揭晓",
+      "id": "010",
+      "reasons": [
+        "提及映射缺 二哥→赵胜利（实得 []）"
+      ]
+    },
+    {
+      "category": "被动句",
+      "id": "022",
+      "reasons": [
+        "缺关系 小明→小红（实得 []）"
+      ]
+    },
+    {
+      "category": "转述",
+      "id": "033",
+      "reasons": [
+        "情态不符：期望 ['reported']，实得 ['asserted']"
+      ]
+    },
+    {
+      "category": "转述",
+      "id": "034",
+      "reasons": [
+        "情态不符：期望 ['reported']，实得 ['negated']"
+      ]
+    },
+    {
+      "category": "否定",
+      "id": "040",
+      "reasons": [
+        "情态不符：期望 ['negated']，实得 ['asserted']"
+      ]
+    },
+    {
+      "category": "否定",
+      "id": "042",
+      "reasons": [
+        "情态不符：期望 ['negated']，实得 ['asserted']"
+      ]
+    },
+    {
+      "category": "条件",
+      "id": "045",
+      "reasons": [
+        "情态不符：期望 ['conditional']，实得 ['asserted']"
+      ]
+    },
+    {
+      "category": "愿望",
+      "id": "051",
+      "reasons": [
+        "情态不符：期望 ['wish', 'conditional']，实得 ['asserted']"
+      ]
+    },
+    {
+      "category": "愿望",
+      "id": "052",
+      "reasons": [
+        "情态不符：期望 ['wish', 'conditional']，实得 ['asserted']"
+      ]
+    },
+    {
+      "category": "愿望",
+      "id": "054",
+      "reasons": [
+        "情态不符：期望 ['wish', 'conditional']，实得 ['asserted']"
+      ]
+    },
+    {
+      "category": "旁人提及",
+      "id": "079",
+      "reasons": [
+        "缺关系 张三→李四（实得 []）"
+      ]
+    },
+    {
+      "category": "旁人提及",
+      "id": "080",
+      "reasons": [
+        "缺关系 李四→张三（实得 []）"
+      ]
+    },
+    {
+      "category": "一句多事件",
+      "id": "100",
+      "reasons": [
+        "asserted 事件只有 1 条（期望 ≥2）"
+      ]
+    },
+    {
+      "category": "一句多事件",
+      "id": "102",
+      "reasons": [
+        "asserted 事件只有 1 条（期望 ≥2）"
+      ]
+    },
+    {
+      "category": "否定+转述",
+      "id": "107",
+      "reasons": [
+        "情态不符：期望 ['reported', 'negated']，实得 ['asserted']"
+      ]
+    }
+  ]
+}

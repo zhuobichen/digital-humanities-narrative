@@ -23,7 +23,8 @@ from datetime import datetime, timedelta
 from typing import Any, Callable, Optional, List
 
 from ..base.document import split_sentence_spans
-from ..base.modality import classify_modality
+from ..base.clause import split_clauses
+from ..base.modality import CONDITIONAL, REPORTED, classify_modality
 from ..models import Event, TimeInfo
 
 # 把「本段文本内的局部坐标」换成「原文坐标」的函数；换不出来就给 None（不伪造）
@@ -53,6 +54,10 @@ SINGLE_CHAR_ACTIONS = frozenset(
     "说问答喊叫哭笑骂打杀救走跑坐躺睡醒死拿给抢夺推拉抱踢咬看听怕恨爱追逃藏找"
     "送收买卖吃喝穿戴抬举扔丢砍斩刺射跳爬摔撞骗逼拦挡扶帮护守攻退出回起落开关"
     "断碎烧偷跪拜嫁娶病疼累饿"
+    # 「去/见/遇」是最常见的位移与相见动作，漏了它们「老刘要去县城」这种句子连事件
+    # 都不算（难例集「相对时间有锚点」两条就是这么丢的）。
+    # **不收「来」**：「原来/本来/后来」里都有它，会把身份揭晓句误判成事件（实测）。
+    "去见遇"
 )
 
 # 预编译：句子逐个去 `in` 比对上百个词太慢，长文本会明显拖慢
@@ -61,6 +66,55 @@ _MULTI_TRIGGER_RE = re.compile(
 )
 _SINGLE_TRIGGER_RE = re.compile("[" + re.escape("".join(sorted(SINGLE_CHAR_ACTIONS))) + "]")
 
+
+
+# ---- 相对时间的结构化解析：三天后 / 半个月前 / 第 2 天 ----------------------
+_CN_NUM = {"一": 1, "二": 2, "两": 2, "三": 3, "四": 4, "五": 5,
+           "六": 6, "七": 7, "八": 8, "九": 9, "十": 10}
+_UNIT_DAYS = {"天": 1, "日": 1, "周": 7, "星期": 7, "个月": 30, "月": 30, "年": 365}
+_AFTER_BEFORE = re.compile(
+    r"(?P<num>\d+|[一二两三四五六七八九十]+)\s*(?P<unit>个月|星期|天|日|周|月|年)\s*"
+    r"(?P<dir>以后|之后|后|以前|之前|前)")
+
+
+def _cn_number(token: str) -> Optional[int]:
+    if token.isdigit():
+        return int(token)
+    if token == "十":
+        return 10
+    if token.startswith("十"):
+        return 10 + _CN_NUM.get(token[1:], 0)
+    if token.endswith("十"):
+        return _CN_NUM.get(token[0], 0) * 10
+    if len(token) == 2 and token[0] == "十":
+        return 10 + _CN_NUM.get(token[1], 0)
+    if len(token) == 1:
+        return _CN_NUM.get(token)
+    if len(token) == 2 and all(ch in _CN_NUM for ch in token):
+        return _CN_NUM[token[0]] * 10 + _CN_NUM[token[1]]
+    return None
+
+
+def _relative_days(text: str) -> Optional[tuple[int, str]]:
+    """把「三天后 / 半个月前 / 第 2 天」算成 (天数偏移, 原表达)。"""
+    match = _AFTER_BEFORE.search(text)
+    if match:
+        amount = _cn_number(match.group("num"))
+        if amount is not None:
+            days = amount * _UNIT_DAYS[match.group("unit")]
+            if match.group("dir") in ("以前", "之前", "前"):
+                days = -days
+            return (days, match.group(0))
+    ordinal = re.search(r"第(?P<num>\d+|[一二两三四五六七八九十]+)(?P<unit>天|日)", text)
+    if ordinal:
+        amount = _cn_number(ordinal.group("num"))
+        if amount is not None:
+            return (amount - 1, ordinal.group(0))
+    half = re.search(r"半个月(以后|之后|后|以前|之前|前)", text)
+    if half:
+        days = 15 if half.group(1) not in ("以前", "之前", "前") else -15
+        return (days, half.group(0))
+    return None
 
 class TimelineExtractor:
     """时间线抽取器
@@ -156,24 +210,61 @@ class TimelineExtractor:
 
             for local_start, local_end in split_sentence_spans(text):
                 sentence = text[local_start:local_end]
-                if not self._has_trigger(sentence, characters):
-                    continue
                 time_info = self._extract_time(sentence, anchor) or paragraph_time
-                sentence_text = sentence.strip()
-                span = remap(local_start, local_end) if remap is not None else None
-                events.append(Event(
-                    time=time_info,
-                    characters=[c for c in characters if c in sentence] if characters else [],
-                    description=self._extract_event_description(sentence),
-                    raw_text=sentence_text,
-                    # 「有动作」≠「发生了」：条件/否定/转述/愿望单标出来，
-                    # 下游默认只认 asserted（见 base/modality.py）
-                    modality=classify_modality(sentence_text),
-                    span=span,
-                    # 有原文坐标时 quote 由调用方用原文切（保证 quote 是原话）；
-                    # 没有坐标就退回这句话本身（已分段输入的旧语义）
-                    quote="" if span is not None else sentence_text,
-                ))
+                # 抽取单位从「整句」下到「小句」：一句话里可能有多个动作
+                # （`张三骂了李四，又打了李四。`），也可能只有后半句在「说」的
+                # 内容里（`张三说李四偷了钱。` → 后半句是转述）。
+                clauses = split_clauses(sentence)
+                # 只含时间词、没有动作的小句（「昨天，」）并到后一小句里：
+                # 这样事件的原文片段仍带着时间词，证据不会丢上下文。
+                merged: list = []
+                carry = None
+                for clause in clauses:
+                    if carry is not None:
+                        clause = type(clause)(
+                            span=(carry.span[0], clause.span[1]),
+                            text=carry.text + clause.text,
+                            quoted=clause.quoted,
+                            conditional=clause.conditional,
+                        )
+                        carry = None
+                    if (not self._has_trigger(clause.text, characters)
+                            and self._extract_time(clause.text, anchor) is not None
+                            and clause is not clauses[-1]):
+                        carry = clause
+                        continue
+                    merged.append(clause)
+                if carry is not None:
+                    merged.append(carry)
+
+                for clause in merged:
+                    clause_text = clause.text
+                    if not self._has_trigger(clause_text, characters):
+                        continue
+                    if clause.conditional:
+                        # 条件辖域延伸到句末：`如果…，…就能…` 的后半句也不是已发生
+                        modality = CONDITIONAL
+                    elif clause.quoted:
+                        # 引语内容："他说X" 只说明他说了，不说明 X 发生过
+                        modality = REPORTED
+                    else:
+                        modality = classify_modality(clause_text)
+                    c_start = local_start + clause.span[0]
+                    c_end = local_start + clause.span[1]
+                    span = remap(c_start, c_end) if remap is not None else None
+                    events.append(Event(
+                        time=time_info,
+                        characters=[c for c in characters if c in clause_text] if characters else [],
+                        description=self._extract_event_description(clause_text),
+                        raw_text=clause_text.strip(),
+                        # 「有动作」≠「发生了」：条件/否定/转述/愿望单标出来，
+                        # 下游默认只认 asserted（见 base/modality.py）
+                        modality=modality,
+                        span=span,
+                        # 有原文坐标时 quote 由调用方用原文切（保证 quote 是原话）；
+                        # 没有坐标就退回这句小句本身（已分段输入的旧语义）
+                        quote="" if span is not None else clause_text.strip(),
+                    ))
 
         # 按时间排序：有时间的排前面，无时间的排后面
         def sort_key(e: Event):
@@ -245,6 +336,12 @@ class TimelineExtractor:
         self, text: str, anchor: Optional[datetime] = None
     ) -> Optional[TimeInfo]:
         """相对时间。有锚点就折算，没有锚点就只保留表达（timestamp=None）。"""
+        # 先认「数字 + 时间单位 + 前后」这种能算的结构：三天后 / 半个月前 / 第 2 天
+        computed = _relative_days(text)
+        if computed is not None:
+            days, reference = computed
+            timestamp = anchor + timedelta(days=days) if anchor is not None else None
+            return TimeInfo(type="relative", reference=reference, timestamp=timestamp, text=reference)
         # 长词优先："上周五"不能被"上周"抢先命中
         for relative_word in sorted(self.time_patterns["relative"], key=len, reverse=True):
             if relative_word in text:
