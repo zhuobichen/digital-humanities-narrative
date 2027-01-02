@@ -77,6 +77,22 @@ def test_demo_has_exactly_two_asserted_rescues():
     assert any("曾被" in text and "救起" in text for text in texts)  # 「…许舟曾被…救起」
 
 
+def test_demo_first_chapter_help_request_is_asserted():
+    """原报告第一章的验收：可确认一次求助。
+
+    「渡口，阿禾向许舟求助。」是已发生的互动，必须进 asserted 集合；它和
+    「救援」是两件事——救援仍只有两条（见上一条用例），不能把求助并进救援。
+    """
+    result = _run_demo()
+
+    helps = [e for e in result.events if "求助" in (e.quote or e.raw_text or "")]
+    assert len(helps) == 1
+    assert helps[0].modality == ASSERTED
+    # 与救援分开：救援事件里不得出现「求助」
+    rescues = [e for e in result.events if "救" in e.raw_text and "求助" not in e.raw_text]
+    assert all("求助" not in (e.raw_text or "") for e in rescues)
+
+
 def test_conditional_sentence_is_labelled_and_kept_out_of_the_asserted_set():
     result = _run_demo()
 
@@ -85,11 +101,13 @@ def test_conditional_sentence_is_labelled_and_kept_out_of_the_asserted_set():
     assert conditional[0].modality == CONDITIONAL
     # 事件没有被删掉（可查），但不在已发生集合里
     assert conditional[0] in result.events
-    assert result.asserted_event_count == 2
+    # 演示里 asserted 是 3 条：第一章的「求助」+ 第二章的「救了」+ 第三章的「救起」。
+    # 原报告的第一章要求「可确认一次求助」，所以求助必须是 asserted，不能被漏掉。
+    assert result.asserted_event_count == 3
     assert conditional[0] not in [
         e for e in result.events if e.modality == ASSERTED
     ]
-    assert result.modality_counts == {CONDITIONAL: 1, ASSERTED: 2, NEGATED: 1}
+    assert result.modality_counts == {CONDITIONAL: 1, ASSERTED: 3, NEGATED: 1}
 
 
 def test_negated_minimal_case():
@@ -117,10 +135,10 @@ def test_downstream_uses_asserted_events_by_default():
     """因果链 / 叙事弧 / 命运预测默认只吃 asserted。"""
     result = _run_demo()
 
-    assert len(result.causal_chains) == result.asserted_event_count == 2
+    assert len(result.causal_chains) == result.asserted_event_count == 3
     assert all(chain.event.modality == ASSERTED for chain in result.causal_chains)
     arc_total = sum(len(stage) for stage in result.narrative_arc.model_dump().values())
-    assert arc_total == 2
+    assert arc_total == 3
     assert {"若肯救"} & {
         stage_event["raw_text"] for stage in result.narrative_arc.model_dump().values()
         for stage_event in stage
@@ -153,8 +171,8 @@ def test_switch_restores_the_old_include_everything_behaviour():
 
     assert result.include_non_asserted is True
     assert result.relations_excluded == []
-    assert len(result.causal_chains) == len(result.events) == 4
-    assert result.asserted_event_count == 2          # 标注不受开关影响
+    assert len(result.causal_chains) == len(result.events) == 5
+    assert result.asserted_event_count == 3          # 标注不受开关影响
     assert {rel.modality for rel in result.relations} == {ASSERTED, CONDITIONAL, NEGATED}
 
 
@@ -162,9 +180,9 @@ def test_quick_analysis_reports_asserted_and_total_separately():
     pipeline = NarrativePipeline(character_names=DEMO_NAMES)
     quick = pipeline.quick_analysis(parse_document(DEMO).paragraph_texts())
 
-    assert quick["num_events"] == 2                   # 已发生
-    assert quick["num_events_all"] == 4               # 含条件/否定
-    assert quick["modality_counts"] == {CONDITIONAL: 1, ASSERTED: 2, NEGATED: 1}
+    assert quick["num_events"] == 3                   # 已发生（求助 / 救了 / 救起）
+    assert quick["num_events_all"] == 5               # 含条件/否定
+    assert quick["modality_counts"] == {CONDITIONAL: 1, ASSERTED: 3, NEGATED: 1}
 
 
 @pytest.mark.parametrize("sentence,expected", [
