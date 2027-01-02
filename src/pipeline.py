@@ -17,7 +17,7 @@ from .network import RelationshipExtractor, LLMRelationshipExtractor, CharacterN
 from .plot import TimelineExtractor, CausalChainAnalyzer
 from .character import CharacterProfiler, LLMCharacterProfiler, RelationshipDynamicsAnalyzer
 from .narrative import DestinyPredictor, NarrativeGenerator, LLMNarrativeGenerator
-from .models import NarrativeAnalysisResult, DestinyPrediction
+from .models import Mention, NarrativeAnalysisResult, DestinyPrediction
 
 # 时间轴演化最多切多少段（前端渲染上限，不是"数据截断"）
 MAX_TEMPORAL_STAGES = 10
@@ -262,6 +262,18 @@ class NarrativePipeline:
 
         remappers = [_build_remapper(index) for index in range(len(converted_texts))]
 
+        # 全文坐标下的别名替换记录：(原文起点, 原文终点, 原称谓, 规范名)。
+        # 供「提及 → 实体」映射使用：正文不写，原称谓与它的位置都在这里。
+        global_replacements: list[tuple[int, int, str, str]] = []
+        if spans_usable:
+            for index, offset_map in enumerate(offset_maps):
+                base = source_spans[index][0]
+                for source_start, source_end, raw_name, canonical in offset_map.replacements:
+                    global_replacements.append(
+                        (base + source_start, base + source_end, raw_name, canonical)
+                    )
+            global_replacements.sort()
+
         if verbose:
             print(f"  识别到 {len(characters)} 个独立人物（原始 {len(raw_characters)} 个实体）")
             if alias_map:
@@ -295,7 +307,9 @@ class NarrativePipeline:
                 # 证据句的局部坐标换回原文坐标，quote 从原文切（原话不被别名改写）；
                 # 换不回来（没有原文）时 span 归 None——局部下标不是原文坐标，不能冒充
                 _remap_relation_evidence(
-                    r, i, source_raw or "", remappers[i] if spans_usable else None
+                    r, i, source_raw or "", remappers[i] if spans_usable else None,
+                    replacements=global_replacements if spans_usable else None,
+                    characters=characters,
                 )
             relations.extend(rels)
             if verbose:
@@ -384,10 +398,18 @@ class NarrativePipeline:
             converted_texts, characters, remappers
         )
         if spans_usable and source_raw is not None:
-            # quote 一律从原文切：raw[span[0]:span[1]] == quote 是硬契约
+            # quote 一律从原文切：raw[span[0]:span[1]] == quote 是硬契约。
+            # 原文只读：别名归一不改正文，规范名只出现在 characters / mentions 里。
             for event in events:
-                if event.span is not None:
-                    event.quote = source_raw[event.span[0]:event.span[1]]
+                if event.span is None:
+                    continue
+                event.quote = source_raw[event.span[0]:event.span[1]]
+                event.raw_text = event.quote
+                event.mentions = [
+                    Mention(**mention) for mention in _collect_mentions(
+                        event.quote, event.span, global_replacements, characters
+                    )
+                ]
         # 情态门（事件）：因果链 / 叙事弧 / 命运预测都是"基于已发生"的计算，
         # 条件句、否定句、转述句里的动作不能当事实。非 asserted 的事件仍全量
         # 留在 result.events 里（带 modality），不悄悄删。
@@ -584,13 +606,66 @@ def _mark_document_source(result: Any, document: Document) -> Any:
     return result
 
 
+def _collect_mentions(
+    quote: str,
+    span: Optional[tuple[int, int]],
+    replacements: list[tuple[int, int, str, str]],
+    characters: list[str],
+    chunk_index: int = -1,
+) -> list[dict]:
+    """句子里的「提及 → 实体」映射：原称谓 + 规范名 + 原文坐标。
+
+    两类提及：
+    1. 被别名归一改掉的（原文「阿禾」→ 规范名「林禾」）：``raw_name`` 是原称谓；
+    2. 本来就叫规范名的（「许舟」）：``raw_name == canonical_name``。
+
+    ``replacements`` 是**全文**坐标下的 ``(start, end, 原称谓, 规范名)``，
+    只取落在 ``span`` 里的。没有原文坐标（span is None）时返回空列表——
+    没有位置就没法谈"哪个位置的原称谓"。
+    """
+    if span is None or not quote:
+        return []
+    start, end = span
+    mentions: list[dict] = []
+    covered: set[tuple[int, int]] = set()
+    for source_start, source_end, raw_name, canonical in replacements:
+        if source_start >= start and source_end <= end:
+            mentions.append({
+                "raw_name": raw_name,
+                "canonical_name": canonical,
+                "span": (source_start, source_end),
+                "quote": raw_name,
+                "chunk_index": chunk_index,
+            })
+            covered.add((source_start, source_end))
+    for name in characters:
+        if not name:
+            continue
+        position = quote.find(name)
+        while position >= 0:
+            absolute = (start + position, start + position + len(name))
+            if absolute not in covered:
+                mentions.append({
+                    "raw_name": name,
+                    "canonical_name": name,
+                    "span": absolute,
+                    "quote": quote[position:position + len(name)],
+                    "chunk_index": chunk_index,
+                })
+            position = quote.find(name, position + 1)
+    mentions.sort(key=lambda item: item["span"])
+    return mentions
+
+
 def _remap_relation_evidence(
     relation: Any,
     chunk_index: int,
     raw: str,
     remap,
+    replacements: Optional[list[tuple[int, int, str, str]]] = None,
+    characters: Optional[list[str]] = None,
 ) -> None:
-    """把一条关系的证据句坐标换回原文，``quote`` 取原文切片。
+    """把一条关系的证据句坐标换回原文，``quote`` 取原文切片，并补上提及映射。
 
     - 抽取器没给局部坐标（``span is None``，例如 LLM 分支或第三方抽取器）→
       保持 ``span=None``，``quote`` 保留它自己的句子，不猜测位置；
@@ -606,7 +681,14 @@ def _remap_relation_evidence(
             item.span = None
             continue
         item.span = mapped
+        # quote 从原文切：原称谓（阿禾）不会被别名归一改掉
         item.quote = raw[mapped[0]:mapped[1]]
+        if replacements is not None:
+            item.mentions = [
+                Mention(**mention) for mention in _collect_mentions(
+                    item.quote, item.span, replacements, characters or [], chunk_index
+                )
+            ]
 
 
 def run_document(document: Document, config: RunConfig) -> NarrativeAnalysisResult:

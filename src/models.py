@@ -19,6 +19,28 @@ class TimeInfo(BaseModel):
     reference: Optional[str] = Field(None, description="相对时间的参照词（如：昨天）")
 
 
+class Mention(BaseModel):
+    """一次「提及」：原文里的某个称呼 → 归并到的规范名。
+
+    别名归一（阿禾 → 林禾）以前是**改写正文**，后续步骤只能看到改过的文本，
+    与「原文只读、提及位置关联人物 ID」相反。现在正文不改，改的是这张映射：
+    哪一段原文、哪个原称谓、归到哪个规范名。同一个事件里既有原称谓也有规范名。
+    """
+    raw_name: str = Field(..., description="原文里的原称谓，例如「阿禾」")
+    canonical_name: str = Field(..., description="归并后的规范名，例如「林禾」；"
+                                                 "本来就叫规范名时与 raw_name 相同")
+    span: Optional[Tuple[int, int]] = Field(
+        default=None, description="该提及在原文中的 [start, end) 码点坐标"
+    )
+    quote: str = Field(default="", description="原文切片，等于 raw_name")
+    chunk_index: int = Field(default=-1, description="所在文本块的索引")
+
+    @property
+    def is_alias(self) -> bool:
+        """这条提及是不是被别名归一并掉的（原称谓 ≠ 规范名）。"""
+        return self.raw_name != self.canonical_name
+
+
 class Event(BaseModel):
     """叙事事件
 
@@ -62,7 +84,14 @@ class Event(BaseModel):
     quote: str = Field(
         default="",
         description="原文切片，必须满足 raw[span[0]:span[1]] == quote；"
-                    "没有坐标时退回本事件的句子文本（已分段输入的旧语义）",
+                    "没有坐标时退回本事件的句子文本（已分段输入的旧语义）。"
+                    "**原文只读**：别名归一（阿禾→林禾）不会改这里，"
+                    "改的是 characters / mentions",
+    )
+    mentions: List[Mention] = Field(
+        default_factory=list,
+        description="句子里每个提及的原称谓 → 规范名（含原文坐标）；"
+                    "原称谓不再被改写，规范名放在这里",
     )
 
 
@@ -76,11 +105,15 @@ class Evidence(BaseModel):
     span: Optional[Tuple[int, int]] = Field(
         default=None, description="原文中的 [start, end) 码点坐标；无原文时为 None"
     )
-    quote: str = Field(default="", description="原文切片，raw[span] 必须等于它")
+    quote: str = Field("", description="原文切片，raw[span] 必须等于它")
     modality: Literal[
         "asserted", "conditional", "negated", "reported", "wish"
     ] = Field(default="asserted", description="这句证据的情态")
     chunk_index: int = Field(default=-1, description="证据句所属文本块的索引")
+    mentions: List[Mention] = Field(
+        default_factory=list,
+        description="这句证据里的提及 → 实体映射（原称谓 + 规范名 + 坐标）",
+    )
 
 
 class Relation(BaseModel):

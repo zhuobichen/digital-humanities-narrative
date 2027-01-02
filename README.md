@@ -48,7 +48,7 @@ streamlit run app.py
 
 ```bash
 pip install -r requirements.txt && pip install pytest
-python -m pytest tests -q      # 139 passed
+python -m pytest tests -q      # 146 passed
 ```
 
 - `tests/conftest.py` 提供 NER / 别名 / 关系 / 事件 / 画像 / 链路的夹具。
@@ -359,3 +359,52 @@ m.mentions()        # [{'span': (0, 2), 'raw_name': '阿禾', 'canonical_name': 
 替换语义与旧的「逐别名按长度降序 `str.replace`」逐字一致（有测试锁定），
 所以分析结果不变，只是多了坐标。原文被视为**只读**：任何 `quote` / `span` / 证据都
 从原文切，绝不来自被替换后的文本。
+## 别名归一：不再改写正文（2027-01）
+
+旧实现按别名表**依次替换正文**（`阿禾 → 林禾`），后续步骤看到的都是改过的文本：
+事件里写着「许舟救了林禾」，可原文是「阿禾」。这与「原文只读、提及位置关联人物 ID」
+相反，也是报告里点名的那条。
+
+### 做到了第 1 条（底线，有测试）
+
+**所有 `quote` / `span` / 证据一律取自原文，不来自被替换后的文本。**
+替换只发生在「分析用的副本」上，`src/base/offset_map.py` 同步产出「新文本 → 原文」
+的下标表，于是：
+
+| 字段 | 内容 |
+|---|---|
+| `Event.quote` | 原文切片，原文写「阿禾」就是「阿禾」 |
+| `Event.raw_text` | 有原文坐标时同 `quote`（事件文本也回到原话） |
+| `Event.span` | 原称谓在原文里的坐标 |
+| `Relation.evidence[*].quote` | 证据原句，原称谓不被替换 |
+
+测试：`tests/test_alias_original_text.py`
+（`test_quotes_keep_the_original_mention_instead_of_the_canonical_name` /
+`test_no_quote_or_evidence_comes_from_the_rewritten_text`）。
+
+### 也做了第 2 条的一半：事件/证据能同时拿到原称谓与规范名
+
+新增 `Mention`，挂在 `Event.mentions` 和 `Evidence.mentions` 上：
+
+```python
+event.mentions
+# [Mention(raw_name='许舟', canonical_name='许舟', span=(89, 91)),
+#  Mention(raw_name='阿禾', canonical_name='林禾', span=(93, 95))]
+```
+
+- `raw_name` 是原文里的原称谓，`canonical_name` 是归并结果，`span` 指回原称谓；
+- 本来就叫规范名的提及也记一条（`raw_name == canonical_name`）；
+- 没有原文坐标（已分段输入）时 `mentions == []`——没有位置就不谈"哪个位置的原称谓"。
+
+### 没做到的那一半（待做，不半改）
+
+「提及作为一等公民」还没做：`characters` 仍然只是一份**规范名集合**（`list[str]`），
+没有全局提及表；`CharacterProfile.total_mentions` / `presence_ratio` 仍在改写后的
+文本上统计；图谱节点仍是规范名，没有 mention 节点/边。
+
+卡在哪：`NamedEntityRecognizer.extract_characters(text)` 返回的是去重后的 `list[str]`，
+要让它返回「带位置的提及」得改 `src/base/ner.py` / `entity_extract.py` 的签名，
+并连带改 `entity_filter`、`alias.resolve_aliases` / `merge_aliases`、
+`graph.build_network`、`profiler.profile_all` 的入参，以及 API / CLI / Streamlit /
+`scripts_*.py` 全部调用点。那是换一套实体抽取与图谱契约，不是这一轮"不改引擎"能收敛的，
+所以只做了上面两条，剩下的挂在这里。
