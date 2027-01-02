@@ -1,13 +1,54 @@
 """时间线抽取器
 
 从文本中提取时间信息并构建事件时间线。
+
+两条判定原则
+1. **事件由"动作/互动/状态变化"决定，不由"喂进来一段文本"决定。**
+   一段文本可以产 0 个、1 个或多个事件：先按句切分，再逐句判定。
+   时间词只负责给事件配时间，不决定成不成事件（"2024年1月15日。天色已晚。"
+   有时间但没有动作，就不产事件）。
+2. **时间换算不拿墙上时钟当故事内基准。**
+   文内出现绝对时间就把它当锚点，后面的相对表达（昨天/下周…）相对锚点折算；
+   没有锚点就保留相对表达本身（``TimeInfo.timestamp=None`` + 原文片段），
+   不填一个"今天"进去。所以同一输入今天跑和明天跑结果一致。
 """
 
 import re
 from datetime import datetime, timedelta
 from typing import Any, Optional, List
 
+from ..base.document import split_sentences
 from ..models import Event, TimeInfo
+
+# 触发词：动作 / 互动 / 状态变化（多字词，出现即视为"发生了事"）
+ACTION_TRIGGERS = frozenset({
+    "启动", "召开", "审查", "讨论", "参加", "汇报", "提出", "改进", "决定", "负责",
+    "完成", "表扬", "批评", "责备", "配合", "理解", "认为", "表示", "发现", "看到",
+    "听见", "感到", "答应", "拒绝", "同意", "反对", "命令", "请求", "要求", "邀请",
+    "警告", "威胁", "承诺", "背叛", "帮助", "保护", "攻击", "击败", "打败", "打赢",
+    "杀死", "杀掉", "干掉", "救下", "救出", "救了", "救命", "出手", "追赶", "逃走",
+    "逃跑", "离开", "来到", "前往", "返回", "抵达", "启程", "拜见", "告别", "相遇",
+    "争吵", "和好", "结婚", "嫁给", "娶了", "分离", "拿下", "交出", "拿起", "抓住",
+    "抱住", "推开", "转身", "抬头", "低头", "点头", "摇头", "叹气", "沉默", "哭泣",
+    "微笑", "冷笑", "皱眉", "咬牙", "出现", "消失", "去世", "死去", "醒来", "睡着",
+    "成为", "变成", "变得", "死于", "死在", "走了", "来了", "去了", "跑了", "打了",
+    "杀了", "说了", "问了", "笑了", "哭了", "喊了", "叫了",
+})
+
+# 单字动作词：只有在同一句里能对上已知参与者时才算"明确参与者行动"，
+# 否则"他站着"这种描写会被误判成事件
+SINGLE_CHAR_ACTIONS = frozenset(
+    "说问答喊叫哭笑骂打杀救走跑坐躺睡醒死拿给抢夺推拉抱踢咬看听怕恨爱追逃藏找"
+    "送收买卖吃喝穿戴抬举扔丢砍斩刺射跳爬摔撞骗逼拦挡扶帮护守攻退出回起落开关"
+    "断碎烧偷跪拜嫁娶病疼累饿"
+)
+
+# 预编译：句子逐个去 `in` 比对上百个词太慢，长文本会明显拖慢
+_MULTI_TRIGGER_RE = re.compile(
+    "|".join(sorted((re.escape(word) for word in ACTION_TRIGGERS), key=len, reverse=True))
+)
+_SINGLE_TRIGGER_RE = re.compile("[" + re.escape("".join(sorted(SINGLE_CHAR_ACTIONS))) + "]")
+
 
 class TimelineExtractor:
     """时间线抽取器
@@ -18,9 +59,11 @@ class TimelineExtractor:
     def __init__(self, base_time: Optional[datetime] = None):
         """
         Args:
-            base_time: 相对时间的基准时间（默认当前时间）
+            base_time: 相对时间的**外部锚点**（可选）。
+                不传就表示"没有故事内基准"：相对时间保留表达、不折算成具体日期。
+                这里刻意不再用 ``datetime.now()``——那会让同一份文本隔天跑出不同结果。
         """
-        self.base_time = base_time or datetime.now()
+        self.base_time = base_time
 
         # 时间表达式模式
         self.time_patterns: dict[str, Any] = {
@@ -53,10 +96,13 @@ class TimelineExtractor:
             },
         }
 
-    def set_base_time(self, base_time: datetime):
-        """设置相对时间的基准"""
+    def set_base_time(self, base_time: Optional[datetime]):
+        """设置相对时间的外部锚点（None = 不折算，保留相对表达）"""
         self.base_time = base_time
 
+    # ------------------------------------------------------------------
+    # 事件抽取
+    # ------------------------------------------------------------------
     def extract_events(
         self,
         texts: list[str],
@@ -64,33 +110,42 @@ class TimelineExtractor:
     ) -> List[Event]:
         """从文本列表中提取事件
 
+        每段先按句切分，再逐句判定：句子里有动作/互动/状态变化触发词，
+        或者已知参与者做了动作，才产事件；否则这一句不产事件。
+        一段因此可以产 0 个或多个事件。
+
         Args:
-            texts: 文本列表
-            characters: 已知人物列表（可选，不传则用简单方法提取）
+            texts: 文本列表（通常一段一项）
+            characters: 已知人物列表（可选；参与判定"明确参与者行动"与事件参与者）
 
         Returns:
             按时间排序的 Event 列表
         """
         events: List[Event] = []
+        # 文内绝对时间的滚动锚点：从外部锚点起步，读到绝对时间就更新
+        anchor = self.base_time
 
         for text in texts:
-            # 提取时间
-            time_info = self._extract_time(text)
+            if not text or not text.strip():
+                continue
 
-            # 提取参与者
-            participants: list[str] = []
-            if characters:
-                participants = [c for c in characters if c in text]
+            # 时间词只提供时间：先在这一段找绝对时间，找到就更新锚点
+            absolute = self._extract_absolute_time(text, anchor)
+            if absolute is not None and absolute.timestamp is not None:
+                anchor = absolute.timestamp
 
-            # 提取事件关键词
-            description = self._extract_event_description(text)
+            paragraph_time = absolute or self._extract_relative_time(text, anchor)
 
-            events.append(Event(
-                time=time_info,
-                characters=participants,
-                description=description,
-                raw_text=text.strip()
-            ))
+            for sentence in split_sentences(text):
+                if not self._has_trigger(sentence, characters):
+                    continue
+                time_info = self._extract_time(sentence, anchor) or paragraph_time
+                events.append(Event(
+                    time=time_info,
+                    characters=[c for c in characters if c in sentence] if characters else [],
+                    description=self._extract_event_description(sentence),
+                    raw_text=sentence.strip(),
+                ))
 
         # 按时间排序：有时间的排前面，无时间的排后面
         def sort_key(e: Event):
@@ -102,45 +157,78 @@ class TimelineExtractor:
         events.sort(key=sort_key)
         return events
 
-    def _extract_time(self, text: str) -> Optional[TimeInfo]:
-        """从单段文本中提取时间信息"""
-        # 1. 尝试绝对时间
+    def _has_trigger(self, sentence: str, characters: Optional[list[str]] = None) -> bool:
+        """这句里有没有"事情发生"
+
+        两档：
+        1. 动作/互动/状态变化触发词（多字词表）直接命中；
+        2. 已知参与者出现在句子里，且句子里有单字动作词 —— 也就是"明确参与者行动"。
+           这一档必须同时有参与者，否则"他站着"这类描写会全变成事件。
+        """
+        if _MULTI_TRIGGER_RE.search(sentence):
+            return True
+        if not characters:
+            return False
+        has_participant = any(name in sentence for name in characters)
+        return has_participant and _SINGLE_TRIGGER_RE.search(sentence) is not None
+
+    # ------------------------------------------------------------------
+    # 时间解析
+    # ------------------------------------------------------------------
+    def _extract_time(self, text: str, anchor: Optional[datetime] = None) -> Optional[TimeInfo]:
+        """从单段文本中提取时间信息（绝对优先，其次相对）"""
+        return self._extract_absolute_time(text, anchor) or self._extract_relative_time(text, anchor)
+
+    def _extract_absolute_time(
+        self, text: str, anchor: Optional[datetime] = None
+    ) -> Optional[TimeInfo]:
+        """绝对时间。只有"月日"没有"年"时用锚点的年份补；连锚点都没有就保留原表述。"""
         for pattern in self.time_patterns["absolute"]:
             match = re.search(pattern, text)
-            if match:
-                groups = match.groups()
-                try:
-                    year = month = day = None
-                    if len(groups) == 3:
-                        year, month, day = map(int, groups)
-                    elif len(groups) == 2:
-                        month, day = map(int, groups)
-                        year = self.base_time.year
-                    elif len(groups) == 1:
-                        year = int(groups[0])
-                        month = day = 1
+            if not match:
+                continue
+            groups = match.groups()
+            try:
+                year: Optional[int]
+                month: Optional[int] = None
+                day: Optional[int] = None
+                if len(groups) == 3:
+                    year, month, day = map(int, groups)
+                elif len(groups) == 2:
+                    month, day = map(int, groups)
+                    year = anchor.year if anchor is not None else None
+                else:
+                    year, month, day = int(groups[0]), 1, 1
 
-                    if year and month and day:
-                        ts = datetime(year, month, day)
-                        return TimeInfo(
-                            type="absolute",
-                            timestamp=ts,
-                            text=match.group()
-                        )
-                except ValueError:
-                    continue
+                if year is None:
+                    # 没有年份也没有锚点：别拿墙上时钟的年份硬填
+                    return TimeInfo(type="absolute", text=match.group(), timestamp=None)
+                if month and day:
+                    return TimeInfo(
+                        type="absolute",
+                        timestamp=datetime(year, month, day),
+                        text=match.group(),
+                    )
+            except ValueError:
+                continue
+        return None
 
-        # 2. 尝试相对时间
-        for rel_word, offset in self.time_patterns["relative"].items():
-            if rel_word in text:
-                target_time = self.base_time + timedelta(days=offset)
+    def _extract_relative_time(
+        self, text: str, anchor: Optional[datetime] = None
+    ) -> Optional[TimeInfo]:
+        """相对时间。有锚点就折算，没有锚点就只保留表达（timestamp=None）。"""
+        # 长词优先："上周五"不能被"上周"抢先命中
+        for relative_word in sorted(self.time_patterns["relative"], key=len, reverse=True):
+            if relative_word in text:
+                timestamp = None
+                if anchor is not None:
+                    timestamp = anchor + timedelta(days=self.time_patterns["relative"][relative_word])
                 return TimeInfo(
                     type="relative",
-                    reference=rel_word,
-                    timestamp=target_time,
-                    text=rel_word
+                    reference=relative_word,
+                    timestamp=timestamp,
+                    text=relative_word,
                 )
-
         return None
 
     def _extract_event_description(self, text: str) -> str:
@@ -181,6 +269,9 @@ class TimelineExtractor:
             if time_info and time_info.timestamp:
                 ts = time_info.timestamp
                 time_str = ts.strftime("%Y年%m月%d日")
+            elif time_info and time_info.reference:
+                # 没有锚点折算不出来，就把相对表达原样显示
+                time_str = f"相对时间（{time_info.reference}，无文内锚点）"
             else:
                 time_str = "未知时间"
 
