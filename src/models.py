@@ -155,3 +155,18 @@ class NarrativeAnalysisResult(BaseModel):
     
     story: str = ""
     summary: Dict[str, Any] = Field(default_factory=dict)
+
+    # ---- 输入来源：坐标能不能回切原文，由这两个字段说清楚 ----
+    input_mode: str = Field(
+        default="segmented",
+        description="输入来源：document=parse_document 的带坐标原文；"
+                    "segmented=调用方直接给了段落列表（旧 run(texts) 路径，没有原文坐标）",
+    )
+    source_note: str = Field(default="", description="来源说明（人读的一段话）")
+    chunk_spans: List[Optional[List[int]]] = Field(
+        default_factory=list,
+        description="每个文本块在原文中的 [start, end) 码点坐标；"
+                    "已分段输入时是 [None] * num_texts，不伪造坐标",
+    )
+    num_chapters: int = Field(default=0, description="文档章节数；已分段输入时为 0")
+

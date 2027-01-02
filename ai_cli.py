@@ -18,8 +18,9 @@ from rich.markdown import Markdown
 from rich.layout import Layout
 from rich import print as rprint
 
-from src.pipeline import NarrativePipeline
+from src.pipeline import NarrativePipeline, RunConfig, run_document
 from src.base.character_dict import DICT_MAP, get_character_dict, get_character_mapping
+from src.base.document import Document, parse_document
 from src.network import LLMRelationshipExtractor, RelationshipExtractor
 from src.character import LLMCharacterProfiler, CharacterProfiler
 from src.narrative import LLMNarrativeGenerator, NarrativeGenerator
@@ -50,8 +51,8 @@ DEFAULT_TEXT = """宝玉和黛玉在大观园里散步，宝钗也走了过来�
 贾宝玉最终出家做了和尚。
 王熙凤因为操劳过度而去世。"""
 
-def run_analysis(texts: list[str], book_name: str = "hongloumeng") -> NarrativeAnalysisResult:
-    """运行流水线并带终端动画"""
+def run_analysis(document: Document, book_name: str = "hongloumeng") -> NarrativeAnalysisResult:
+    """运行流水线并带终端动画（输入是 parse_document 解析出的带坐标文档）"""
     results = None
     
     with Progress(
@@ -90,7 +91,10 @@ def run_analysis(texts: list[str], book_name: str = "hongloumeng") -> NarrativeA
         
         # 步骤 2: 实体抽取
         task2 = progress.add_task("[magenta]正在深度阅读文本并进行实体与关系抽取...", total=None)
-        results = pipeline.run(texts, book=book_name, verbose=False)
+        results = run_document(
+            document,
+            RunConfig(pipeline=pipeline, book=book_name, verbose=False),
+        )
         progress.update(task2, completed=True, visible=False)
         
     return results
@@ -195,10 +199,8 @@ def demo():
         border_style="cyan"
     ))
     
-    paragraphs = [p.strip() for p in DEFAULT_TEXT.split('\n') if p.strip()]
-    
     # 运行分析
-    results = run_analysis(paragraphs)
+    results = run_analysis(parse_document(DEFAULT_TEXT))
     
     # 清屏并展示结果
     console.clear()
@@ -241,10 +243,14 @@ def analyze(
     except (OSError, UnicodeError) as error:
         console.print(f"读取 UTF-8 文本失败：{error}", markup=False)
         raise typer.Exit(code=1) from error
-    paragraphs = [p.strip() for p in text.splitlines() if p.strip()]
-    if not paragraphs:
+    # 先解析成带坐标的文档（章/段/句 + 可回切原文的码点下标）
+    document = parse_document(text)
+    if not document.paragraphs:
         raise typer.BadParameter("文本没有可分析的非空段落。", param_hint="file_path")
-    console.print(f"[cyan]已加载文本，共 {len(paragraphs)} 个有效段落。使用的知识库词典: {book}[/cyan]")
+    console.print(
+        f"[cyan]已加载文本：{len(document.paragraphs)} 段 / {document.num_chapters} 章，"
+        f"坐标已记录（Unicode 码点）。使用的知识库词典: {book}[/cyan]"
+    )
     
     # 成本估算与安全拦截
     total_chars = len(text)
@@ -261,7 +267,7 @@ def analyze(
             console.print("[red]已取消分析。[/red]")
             raise typer.Exit()
             
-    results = run_analysis(paragraphs, book_name=book)
+    results = run_analysis(document, book_name=book)
     
     console.clear()
     console.rule(f"[bold green]✅ {os.path.basename(file_path)} 分析完成[/bold green]")

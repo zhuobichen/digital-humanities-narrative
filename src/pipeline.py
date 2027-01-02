@@ -4,10 +4,12 @@
 """
 
 from typing import Any, Optional, Dict
+from dataclasses import dataclass
 from datetime import datetime
 
 from .base import NamedEntityRecognizer, CharacterAliasResolver, ChineseTextProcessor
 from .base.alias_rules import build_explicit_mapping, merge_into_canonical
+from .base.document import Document
 from .base.entity_filter import filter_persons
 from .network import RelationshipExtractor, LLMRelationshipExtractor, CharacterNetworkBuilder, NetworkVisualizer
 from .plot import TimelineExtractor, CausalChainAnalyzer
@@ -103,10 +105,16 @@ class NarrativePipeline:
         self.destiny_predictor = DestinyPredictor()
 
     def run(self, texts: list[str], book: str = "", verbose: bool = True) -> NarrativeAnalysisResult:
-        """执行完整分析流水线
+        """执行完整分析流水线（兼容入口：调用方已经分好段）
+
+        这是"已分段输入"路径：拿到的是字符串列表，没有原文可回切，
+        所以结果里 ``input_mode="segmented"``、``chunk_spans`` 全为 None，
+        **不会**伪造原文坐标。带坐标的原文请先 ``parse_document`` 再用
+        ``run_document(document, RunConfig(...))``。
 
         Args:
-            texts: 文本列表
+            texts: 文本列表（通常一段一行）
+            book: 作品名（决定 RAG 来源标注与作品专属停用表）
             verbose: 是否打印进度
 
         Returns:
@@ -298,7 +306,12 @@ class NarrativePipeline:
             profiles=profiles,
             causal_chains=causal_chains,
             narrative_arc=narrative_arc,
-            destiny_predictions=destiny_results
+            destiny_predictions=destiny_results,
+            # 已分段输入：没有原文坐标就如实标出来，不编造
+            input_mode="segmented",
+            source_note="已分段输入：调用方直接给出了段落列表，没有原文坐标可回切",
+            chunk_spans=[None] * len(texts),
+            num_chapters=0,
         )
 
         # 这里 NarrativeGenerator 需要一个字典，为了兼容我们先将其 dump
@@ -354,3 +367,89 @@ class NarrativePipeline:
             return self.visualizer.to_standalone_html(output_path)
         else:
             return self.visualizer.to_matplotlib(output_path)
+
+
+# ==========================================
+# 带坐标的入口：parse_document → run_document
+# ==========================================
+
+@dataclass
+class RunConfig:
+    """一次运行的配置。
+
+    入口（CLI / API / Streamlit / 实验脚本）自己注入依赖、实例化 pipeline，
+    再把原来 ``run(texts, book=, verbose=)`` 的两个参数带进来。
+    """
+
+    pipeline: NarrativePipeline
+    book: str = ""
+    verbose: bool = True
+
+
+def _check_document_coordinates(document: Document, texts: list[str]) -> None:
+    """坐标契约自检：每个块的原文切片必须真的等于喂进流水线的文本。
+
+    不等就说明有人改了 raw 或段落列表却没重新解析——这时宁可报错，
+    也不能把对不上的坐标当成"原文位置"写进结果。
+    """
+    paragraphs = document.paragraphs
+    if len(paragraphs) != len(texts):
+        raise ValueError(
+            f"文档段落数({len(paragraphs)})与待分析文本数({len(texts)})不一致，"
+            "坐标无法一一对应"
+        )
+    for paragraph, text in zip(paragraphs, texts):
+        sliced = document.raw[paragraph.start:paragraph.end]
+        if sliced != text:
+            raise ValueError(
+                f"坐标契约被破坏：raw[{paragraph.start}:{paragraph.end}] = {sliced!r}，"
+                f"但待分析文本是 {text!r}"
+            )
+
+
+def _mark_document_source(result: Any, document: Document) -> Any:
+    """把「来源是带坐标文档」标到结果上（兼容 dict / 模型 / 未知假对象）。"""
+    payload = {
+        "input_mode": "document",
+        "source_note": (
+            f"带坐标文档输入：{len(document.chapters)} 章 / {len(document.paragraphs)} 段，"
+            "坐标是 UTF-8 原文的 Unicode 码点下标（左闭右开）"
+        ),
+        "chunk_spans": [[p.start, p.end] for p in document.paragraphs],
+        "num_chapters": len(document.chapters),
+    }
+    if isinstance(result, dict):
+        result.update(payload)
+        return result
+    declared = getattr(type(result), "model_fields", None)
+    for key, value in payload.items():
+        # 不认识的结果对象（比如测试里的桩）就跳过，别硬塞不存在的字段
+        if declared is not None and key not in declared:
+            continue
+        try:
+            setattr(result, key, value)
+        except (AttributeError, ValueError):
+            continue
+    return result
+
+
+def run_document(document: Document, config: RunConfig) -> NarrativeAnalysisResult:
+    """按带坐标的文档跑一遍流水线，并在结果里保留块级原文坐标。
+
+    入口的统一接法：
+        document = parse_document(raw)
+        results = run_document(document, RunConfig(pipeline=pipeline, book=book))
+
+    Args:
+        document: ``parse_document`` 解析出来的文档
+        config: 运行配置（pipeline / book / verbose）
+
+    Returns:
+        NarrativeAnalysisResult，``input_mode="document"``、``chunk_spans`` 是每段
+        在原文中的 [start, end) 码点坐标。
+    """
+    texts = document.paragraph_texts()
+    _check_document_coordinates(document, texts)
+    result = config.pipeline.run(texts, book=config.book, verbose=config.verbose)
+    return _mark_document_source(result, document)
+

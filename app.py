@@ -12,8 +12,9 @@ from datetime import datetime
 # 确保能找到 src 模块
 sys.path.insert(0, os.path.abspath(os.path.dirname(__file__)))
 
-from src.pipeline import NarrativePipeline
+from src.pipeline import NarrativePipeline, RunConfig, run_document
 from src.base.character_dict import DICT_MAP, get_character_dict
+from src.base.document import parse_document
 
 # ==========================================
 # 作品名：与 CLI 的 --book、API 的 book 表单字段同一套键（DICT_MAP）
@@ -186,17 +187,21 @@ def render_radar_chart(profile):
 def analyze(text: str, book: str, use_dict: bool, convert_t2s: bool):
     """按页面上的选择跑一遍流水线，返回 (结果, 关系边)。
 
-    book 必须一路传到 ``pipeline.run``：它决定 RAG 的来源标注（否则记为「未命名文本」）
+    输入先过 ``parse_document`` 变成带坐标的文档（章/段/句 + 码点下标），再用
+    ``run_document`` 跑，结果里会带 ``input_mode="document"`` 和每段的 ``chunk_spans``。
+
+    book 必须一路传到 ``run_document``：它决定 RAG 的来源标注（否则记为「未命名文本」）
     和该作品专属的非人物停用表。CLI 的 ``--book``、API 的 ``book`` 表单字段走的是同一个值。
     """
     pipeline = NarrativePipeline(
         character_names=get_character_dict(book) if use_dict else None,
         convert_traditional=convert_t2s,
     )
-    paragraphs = [p.strip() for p in text.split('\n') if p.strip()]
-    results = pipeline.run(paragraphs, book=book, verbose=False)
+    document = parse_document(text)
+    results = run_document(document, RunConfig(pipeline=pipeline, book=book, verbose=False))
     edges = list(pipeline.network_builder.G.edges(data=True)) if pipeline.network_builder.G else None
     return results, edges
+
 
 
 # ==========================================

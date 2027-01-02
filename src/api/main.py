@@ -10,8 +10,9 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 from dotenv import load_dotenv
 
-from src.pipeline import NarrativePipeline
+from src.pipeline import NarrativePipeline, RunConfig, run_document
 from src.base.character_dict import DICT_MAP, get_character_dict, get_character_mapping
+from src.base.document import parse_document
 from src.network import LLMRelationshipExtractor, RelationshipExtractor
 from src.character import LLMCharacterProfiler, CharacterProfiler
 from src.narrative import LLMNarrativeGenerator, NarrativeGenerator
@@ -129,8 +130,8 @@ def run_analysis_task(task_id: str, text: str, book_name: str):
     try:
         tasks_db.update(task_id, status="processing", message="正在初始化 AI 引擎...")
         
-        # 将文本拆分为段落
-        paragraphs = [p.strip() for p in text.splitlines() if p.strip()]
+        # 将文本解析成带坐标的文档（章/段/句 + 可回切原文的码点下标）
+        document = parse_document(text)
         
         # 初始化 Pipeline
         llm_api_key = os.getenv("DEEPSEEK_API_KEY")
@@ -161,7 +162,10 @@ def run_analysis_task(task_id: str, text: str, book_name: str):
         
         # 运行分析 (这里如果需要真实进度条，需重构 pipeline.run 支持 callback，目前为了 MVP 简化处理)
         # TODO: 注入进度回调 callback 给 pipeline
-        results = pipeline.run(paragraphs, book=book_name, verbose=False)
+        results = run_document(
+            document,
+            RunConfig(pipeline=pipeline, book=book_name, verbose=False),
+        )
         
         tasks_db.update(
             task_id,
