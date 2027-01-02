@@ -20,15 +20,48 @@ class TimeInfo(BaseModel):
 
 
 class Event(BaseModel):
-    """叙事事件"""
+    """叙事事件
+
+    ``modality`` 是**情态标注**：这句说的是「已经发生」，还是条件/否定/转述/愿望。
+    取值（判定规则见 ``src/base/modality.py``，词面规则、不调模型）：
+
+    ==============  ==========================================  ==========================
+    取值            含义                                        典型说法
+    ==============  ==========================================  ==========================
+    ``asserted``    已发生（**下游默认只认它**）                「许舟救了林禾。」
+    ``conditional`` 条件、假设                                  「许舟若肯救阿禾，…」
+    ``negated``     否定、未发生                                「林禾没有答应许舟的请求。」
+    ``reported``    转述、传闻（说/听说/据说…）                 「据说许舟救了林禾。」
+    ``wish``        愿望、未发生                                「但愿许舟能救阿禾。」
+    ==============  ==========================================  ==========================
+
+    为什么要有这个字段：事件判据只看「有没有动作词」，假设句里的动作同样会命中
+    触发词。关系网络/因果链/命运预测都是「基于已发生」的计算，把假设句算成事实
+    就是凭空造情节。所以这里标出来，下游默认只取 ``asserted``；非 asserted 的
+    事件**不删除**，仍在 ``NarrativeAnalysisResult.events`` 里可查。
+    """
+
     description: str = Field(..., description="事件摘要描述")
     raw_text: str = Field(..., description="原始文本段落")
     characters: List[str] = Field(default_factory=list, description="参与该事件的人物列表")
     time: Optional[TimeInfo] = Field(None, description="事件发生的时间")
+    modality: Literal[
+        "asserted", "conditional", "negated", "reported", "wish"
+    ] = Field(
+        default="asserted",
+        description="情态：asserted 已发生 / conditional 条件 / negated 否定 / "
+                    "reported 转述 / wish 愿望；下游「已发生」类计算默认只认 asserted",
+    )
 
 
 class Relation(BaseModel):
-    """人物关系互动"""
+    """人物关系互动
+
+    ``modality`` 取的是**支撑这条关系的证据句**的情态（见 ``src/base/modality.py``）：
+    条件/否定/转述句里出现的同框，不等于「两人真的互动过」，所以默认不进网络图；
+    被排除的那部分在 ``NarrativeAnalysisResult.relations_excluded`` 里可查。
+    同一条边有多句证据时，只要有任意一句是 asserted 就算 asserted。
+    """
     source: str = Field(..., description="发起方/主体")
     target: str = Field(..., description="接收方/客体")
     type: str = Field(default="unknown", description="关系类型，例如：朋友、死敌、师徒等")
@@ -39,6 +72,13 @@ class Relation(BaseModel):
     sentiment: Literal['positive', 'negative', 'neutral'] = Field(default='neutral', description="情感极性：敌对/亲密/中立")
     time: Optional[TimeInfo] = Field(None, description="互动发生的时间")
     location: str = Field(default="", description="关系发生的地点/场景")
+    modality: Literal[
+        "asserted", "conditional", "negated", "reported", "wish"
+    ] = Field(
+        default="asserted",
+        description="证据句的情态；asserted（已发生）才默认进网络图/时间轴，"
+                    "其余在 relations_excluded 里可查",
+    )
 
 # ==========================================
 # 2. 人物画像模型 (Character Profiles)
@@ -155,6 +195,30 @@ class NarrativeAnalysisResult(BaseModel):
     
     story: str = ""
     summary: Dict[str, Any] = Field(default_factory=dict)
+
+    # ---- 情态门：默认只让 asserted（已发生）进「已发生」类计算 ----
+    include_non_asserted: bool = Field(
+        default=False,
+        description="是否把 conditional/negated/reported/wish 也当成已发生参与计算。"
+                    "默认 False（关）：因果链、叙事弧、命运预测、关系网络、"
+                    "时间轴图谱只吃 asserted",
+    )
+    modality_counts: Dict[str, int] = Field(
+        default_factory=dict,
+        description="事件的情态分布 {asserted: n, conditional: m, ...}；"
+                    "events 里保留了全部事件，非 asserted 的按 modality 字段筛",
+    )
+    asserted_event_count: int = Field(
+        default=0, description="asserted（已发生）事件条数，events 的一个子集"
+    )
+    relation_modality_counts: Dict[str, int] = Field(
+        default_factory=dict, description="关系的证据句情态分布"
+    )
+    relations_excluded: List[Relation] = Field(
+        default_factory=list,
+        description="因情态不是 asserted 而未参与网络/时间轴计算的关系；"
+                    "默认不悄悄丢，放在这里可查",
+    )
 
     # ---- 输入来源：坐标能不能回切原文，由这两个字段说清楚 ----
     input_mode: str = Field(

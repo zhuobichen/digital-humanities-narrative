@@ -13,6 +13,7 @@ from tenacity import retry, stop_after_attempt, wait_exponential, retry_if_excep
 
 from ..models import Relation
 from ..interfaces import BaseRelationshipExtractor
+from ..base.modality import classify_modality
 from .sentence_relations import extract_sentence_relations
 
 class LLMRelationshipExtractor(BaseRelationshipExtractor):
@@ -318,6 +319,9 @@ class RelationshipExtractor(BaseRelationshipExtractor):
                 context=item["evidence"],
                 position=idx,
                 location="未知",
+                # 证据句是条件/否定/转述/愿望时，这条边不算"真的互动过"
+                # （情态判定见 base/modality.py；下游默认只让 asserted 进图）
+                modality=classify_modality(item.get("evidence", "")),
             )
             for idx, item in enumerate(extracted)
         ]

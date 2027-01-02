@@ -48,7 +48,7 @@ streamlit run app.py
 
 ```bash
 pip install -r requirements.txt && pip install pytest
-python -m pytest tests -q      # 38 passed
+python -m pytest tests -q      # 128 passed
 ```
 
 - `tests/conftest.py` 提供 NER / 别名 / 关系 / 事件 / 画像 / 链路的夹具。
@@ -242,3 +242,67 @@ print(summarize_review(candidates, kept))
    `TimelineExtractor` 依赖句内的显式时间词，网文里"三日后""次日"这类写法覆盖不到。
 2. **别名仍靠人工表**：`黑狗` 与 `黑皇` 是同一只（原文"大黑狗…张五爷领回来的"），
    自动模式下会算成两个人。`LONGZU_MAPPING` 那种表能解决，但每本书都要写一遍。
+
+## 情态门：条件 / 否定 / 转述 / 愿望不算「已发生」（2027-01）
+
+事件判据只看「句子里有没有动作词」，所以假设句也会命中：
+
+```
+许舟若肯救阿禾，两家便能和好。      ← 有动作词「救」，但它没发生
+```
+
+原报告的验收要求是「第二句表达条件，**已发生的救援为零**」。现在每个事件、每条关系
+都带 `modality`，**下游默认只认 asserted**。
+
+### 判据
+
+`src/base/modality.py`，词面规则（不联网、不调模型），按优先级先匹配先赢：
+
+| 取值 | 含义 | 词表（节选） |
+|---|---|---|
+| `conditional` | 条件、假设 | 如果 / 要是 / 倘若 / 假如 / 假使 / 万一 / 如若 / 若 / 一旦 |
+| `reported` | 转述、传闻 | 听说 / 据说 / 据传 / 传闻 / 传言 / 传说 / 转述 / 「说，」「说：」式引语框架 |
+| `wish` | 愿望 | 但愿 / 希望 / 盼望 / 祈愿 / 希冀 / 巴不得 |
+| `negated` | 否定、未发生 | 没有 / 不曾 / 未曾 / 未能 / 并未 / 尚未 / 从未 / 不再 / 未（除「未来」） |
+| `asserted` | 已发生（默认值） | 其余全部 |
+
+词表刻意保守：**宁可漏判成 asserted，也不要把正常陈述误判成否定**——误判会静默
+吞掉真事件，比漏判更糟。所以不收「不」单字（「不满」「不错」会被误杀），
+「未」排除「未来」。已知局限写在模块 docstring 里：只按句判、不切句内小句。
+
+### 下游怎么用
+
+| 计算 | 默认输入 | 开关 / 可查字段 |
+|---|---|---|
+| 因果链、叙事弧、命运预测、故事生成 | asserted 事件 | `include_non_asserted=True` |
+| 关系网络、时间轴图谱、密度/中心性 | asserted 关系 | `include_non_asserted=True` |
+| 事件全量（含条件/否定/转述） | — | `result.events`（每条带 `modality`）、`modality_counts`、`asserted_event_count` |
+| 被挡下的关系 | — | `result.relations_excluded`、`relation_modality_counts` |
+
+- 事件**不删除**：`events` 始终是全量，按 `modality` 字段自己筛。
+- 关系**不悄悄丢**：进图的在 `relations`、被挡的在 `relations_excluded`。
+- 开关两个位置：`NarrativePipeline(include_non_asserted=True)` 或
+  `RunConfig(include_non_asserted=True)`（后者只有显式 True 才透传）。
+- `quick_analysis()` 的 `num_events` 改成断言数，另给 `num_events_all` 与 `modality_counts`。
+
+### 实测：三章演示（`tests/test_event_modality.py::DEMO`）
+
+| 句子 | 情态 |
+|---|---|
+| 渡口，阿禾向许舟求助。 | （无动作词，不产事件） |
+| 许舟若肯救阿禾，两家便能和好。 | `conditional` |
+| 次日，许舟救了林禾。 | `asserted` |
+| 林禾没有答应许舟的请求。 | `negated` |
+| 原来阿禾就是林禾。 | （无动作词，不产事件） |
+| 三年前，许舟曾被阿禾救起。 | `asserted` |
+
+事件 4 条 = asserted 2 / conditional 1 / negated 1；**asserted 的救援恰好 2 条**。
+关系 5 条，默认进图 3 条、`relations_excluded` 2 条（conditional 1 + negated 1）。
+因果链 / 叙事弧从 4 条降到 2 条（这就是行为变化）。
+
+### 没做 / 局限
+
+- 人物画像（`presence_ratio`、`total_mentions`）**不按情态过滤**：它统计的是「文本里
+  被提到」，不是「发生在他身上的事」；按情态过滤会让「他从没救过人」里的人物凭空
+  消失。基于事件的统计请看 `modality_counts`。
+- 情态只到句级。句内小句混排（「他没说许舟救了阿禾」）会整句判 negated。

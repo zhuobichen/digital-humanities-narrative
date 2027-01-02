@@ -11,6 +11,11 @@
    文内出现绝对时间就把它当锚点，后面的相对表达（昨天/下周…）相对锚点折算；
    没有锚点就保留相对表达本身（``TimeInfo.timestamp=None`` + 原文片段），
    不填一个"今天"进去。所以同一输入今天跑和明天跑结果一致。
+
+第三条（2027-01 补）：**"有动作"不等于"发生了"**。
+「许舟若肯救阿禾」有动作词，但它是条件句。所以每个事件额外带 ``modality``
+（见 ``src/base/modality.py``）：asserted / conditional / negated / reported / wish。
+事件照样产出来（不丢内容），由下游决定只拿 asserted 做"已发生"的计算。
 """
 
 import re
@@ -18,6 +23,7 @@ from datetime import datetime, timedelta
 from typing import Any, Optional, List
 
 from ..base.document import split_sentences
+from ..base.modality import classify_modality
 from ..models import Event, TimeInfo
 
 # 触发词：动作 / 互动 / 状态变化（多字词，出现即视为"发生了事"）
@@ -140,11 +146,15 @@ class TimelineExtractor:
                 if not self._has_trigger(sentence, characters):
                     continue
                 time_info = self._extract_time(sentence, anchor) or paragraph_time
+                sentence_text = sentence.strip()
                 events.append(Event(
                     time=time_info,
                     characters=[c for c in characters if c in sentence] if characters else [],
                     description=self._extract_event_description(sentence),
-                    raw_text=sentence.strip(),
+                    raw_text=sentence_text,
+                    # 「有动作」≠「发生了」：条件/否定/转述/愿望单标出来，
+                    # 下游默认只认 asserted（见 base/modality.py）
+                    modality=classify_modality(sentence_text),
                 ))
 
         # 按时间排序：有时间的排前面，无时间的排后面

@@ -11,6 +11,7 @@ from .base import NamedEntityRecognizer, CharacterAliasResolver, ChineseTextProc
 from .base.alias_rules import build_explicit_mapping, merge_into_canonical
 from .base.document import Document
 from .base.entity_filter import filter_persons
+from .base.modality import ASSERTED, count_modalities, filter_asserted
 from .network import RelationshipExtractor, LLMRelationshipExtractor, CharacterNetworkBuilder, NetworkVisualizer
 from .plot import TimelineExtractor, CausalChainAnalyzer
 from .character import CharacterProfiler, LLMCharacterProfiler, RelationshipDynamicsAnalyzer
@@ -53,6 +54,11 @@ class NarrativePipeline:
     0. 简繁转换 → 1. 人物识别 → 2. 别名合并 → 3. 关系抽取 → 4. 网络构建
     → 5. 时间线提取 → 6. 因果分析 → 7. 人物刻画
     → 8. 关系动态 → 9. 命运预测 → 10. 故事生成
+
+    情态门（默认开）：关系/事件都带 ``modality``，网络图、时间轴图谱、因果链、
+    叙事弧、命运预测这些"基于已发生"的计算默认只吃 ``asserted``；
+    被挡下的关系进 ``relations_excluded``、事件仍全量留在 ``events`` 里，
+    用 ``include_non_asserted=True`` 可以退回"全都算已发生"的旧行为。
     """
 
     def __init__(
@@ -66,6 +72,7 @@ class NarrativePipeline:
         convert_traditional: bool = False,
         strict_dict_mode: bool = False,
         explicit_mapping: Optional[dict[str, list[str]]] = None,
+        include_non_asserted: bool = False,
     ):
         """
         Args:
@@ -78,6 +85,8 @@ class NarrativePipeline:
             convert_traditional: 是否做繁→简转换
             strict_dict_mode: 是否仅使用白名单词典提取人物
             explicit_mapping: 显式别名映射表
+            include_non_asserted: 是否把条件/否定/转述/愿望也当成"已发生"参与计算
+                （默认 False：只认 asserted）
         """
         # 依赖注入 (Dependency Injection)
         # 如果未提供实例，则默认使用基于规则/词频的实现
@@ -98,13 +107,21 @@ class NarrativePipeline:
         self.text_processor = ChineseTextProcessor()
         self.convert_traditional = convert_traditional
         self.explicit_mapping = explicit_mapping
+        # 情态门：默认只把 asserted（已发生）喂给"已发生"类计算
+        self.include_non_asserted = include_non_asserted
         # 书名用于挑选"非人物停用表"（卡塞尔这类地名/组织名不该进图谱）
         self.book = ""
         self.causal_analyzer = CausalChainAnalyzer()
         self.dynamics_analyzer = RelationshipDynamicsAnalyzer()
         self.destiny_predictor = DestinyPredictor()
 
-    def run(self, texts: list[str], book: str = "", verbose: bool = True) -> NarrativeAnalysisResult:
+    def run(
+        self,
+        texts: list[str],
+        book: str = "",
+        verbose: bool = True,
+        include_non_asserted: Optional[bool] = None,
+    ) -> NarrativeAnalysisResult:
         """执行完整分析流水线（兼容入口：调用方已经分好段）
 
         这是"已分段输入"路径：拿到的是字符串列表，没有原文可回切，
@@ -116,10 +133,15 @@ class NarrativePipeline:
             texts: 文本列表（通常一段一行）
             book: 作品名（决定 RAG 来源标注与作品专属停用表）
             verbose: 是否打印进度
+            include_non_asserted: 是否让条件/否定/转述/愿望也参与"已发生"类计算。
+                None = 用实例上的默认值（默认 False，只认 asserted）
 
         Returns:
             完整的 NarrativeAnalysisResult 对象
         """
+        include_non_asserted = (
+            self.include_non_asserted if include_non_asserted is None else include_non_asserted
+        )
         # ---- Phase 0: 文本预处理 ----
         converted_texts = texts
         if self.convert_traditional:
@@ -201,6 +223,17 @@ class NarrativePipeline:
             if verbose:
                 print(f"  块 {i+1}/{len(converted_texts)} 提取完毕, 新增关系数: {len(rels)}")
 
+        # ---- 情态门（关系）：条件/否定/转述/愿望里的"同框"不算真的互动过 ----
+        relations_all = list(relations)
+        if include_non_asserted:
+            relations_excluded = []
+            relations = relations_all
+        else:
+            relations_excluded = [
+                r for r in relations_all if getattr(r, "modality", ASSERTED) != ASSERTED
+            ]
+            relations = filter_asserted(relations_all)
+
         # 把没有关系的角色也放进图里，否则可视化/统计里人数会和画像对不上
         G = self.network_builder.build_network(relations, extra_characters=characters)
         stats = self.network_builder.analyze_network()
@@ -258,21 +291,39 @@ class NarrativePipeline:
                 print(f"  生成时间轴图谱演化失败: {e}")
 
         if verbose:
-            print(f"  提取 {len(relations)} 条关系，网络密度 {network_analysis.density:.3f}")
+            gated = (
+                ""
+                if include_non_asserted or not relations_excluded
+                else f"（另有 {len(relations_excluded)} 条因情态不是 asserted 未入图）"
+            )
+            print(f"  提取 {len(relations)} 条关系，网络密度 {network_analysis.density:.3f}{gated}")
 
         # ---- Phase 3: 情节重构 ----
         if verbose:
             print("[Phase 3/5] 时间线与因果分析...")
 
         events = self.timeline_extractor.extract_events(converted_texts, characters)
+        # 情态门（事件）：因果链 / 叙事弧 / 命运预测都是"基于已发生"的计算，
+        # 条件句、否定句、转述句里的动作不能当事实。非 asserted 的事件仍全量
+        # 留在 result.events 里（带 modality），不悄悄删。
+        events_all = events
+        events_asserted = filter_asserted(events_all)
+        active_events = events_all if include_non_asserted else events_asserted
 
-        causal_chains = self.causal_analyzer.analyze_causal_chains(events)
+        causal_chains = self.causal_analyzer.analyze_causal_chains(active_events)
 
-        narrative_arc = self.causal_analyzer.build_narrative_arc(events)
+        narrative_arc = self.causal_analyzer.build_narrative_arc(active_events)
 
         if verbose:
-            timed_events = [e for e in events if e.time]
-            print(f"  提取 {len(events)} 个事件（{len(timed_events)} 个有时间信息）")
+            timed_events = [e for e in active_events if e.time]
+            gated = (
+                ""
+                if include_non_asserted or len(events_asserted) == len(events_all)
+                else f"，其中 {len(events_asserted)} 条为已发生（asserted）"
+            )
+            print(
+                f"  提取 {len(events_all)} 个事件（{len(timed_events)} 个有时间信息）{gated}"
+            )
 
         # ---- Phase 4: 人物刻画 ----
         if verbose:
@@ -300,7 +351,7 @@ class NarrativePipeline:
             characters=characters,
             raw_characters=raw_characters,
             alias_groups=alias_groups,
-            events=events,
+            events=events_all,
             relations=relations,
             network_analysis=network_analysis,
             profiles=profiles,
@@ -312,10 +363,18 @@ class NarrativePipeline:
             source_note="已分段输入：调用方直接给出了段落列表，没有原文坐标可回切",
             chunk_spans=[None] * len(texts),
             num_chapters=0,
+            # 情态门：默认只认 asserted，被挡下的关系单独列出、事件全量保留
+            include_non_asserted=include_non_asserted,
+            modality_counts=count_modalities(events_all),
+            asserted_event_count=len(events_asserted),
+            relation_modality_counts=count_modalities(relations_all),
+            relations_excluded=relations_excluded,
         )
 
         # 这里 NarrativeGenerator 需要一个字典，为了兼容我们先将其 dump
         result_dict = result.model_dump()
+        # 故事/摘要只讲"已发生"的事：条件句不能被叙述成事实
+        result_dict["events"] = [event.model_dump() for event in active_events]
         story = self.narrative_generator.generate_story(result_dict, style="dramatic")
         summary = self.narrative_generator.generate_summary(result_dict)
         
@@ -337,7 +396,10 @@ class NarrativePipeline:
             "num_characters": len(results.characters),
             "characters": results.characters,
             "main_character": results.network_analysis.main_character,
-            "num_events": len(results.events),
+            # "事件数"按已发生算；全量（含条件/否定/转述）另给 num_events_all
+            "num_events": results.asserted_event_count,
+            "num_events_all": len(results.events),
+            "modality_counts": results.modality_counts,
             "profiles": [
                 {
                     "name": p.name,
@@ -384,6 +446,9 @@ class RunConfig:
     pipeline: NarrativePipeline
     book: str = ""
     verbose: bool = True
+    include_non_asserted: bool = False
+    """是否让条件/否定/转述/愿望也参与"已发生"类计算。
+    默认 False：因果链、叙事弧、命运预测、关系网络、时间轴图谱只吃 asserted。"""
 
 
 def _check_document_coordinates(document: Document, texts: list[str]) -> None:
@@ -450,6 +515,11 @@ def run_document(document: Document, config: RunConfig) -> NarrativeAnalysisResu
     """
     texts = document.paragraph_texts()
     _check_document_coordinates(document, texts)
-    result = config.pipeline.run(texts, book=config.book, verbose=config.verbose)
+    run_kwargs: dict[str, Any] = {"book": config.book, "verbose": config.verbose}
+    if config.include_non_asserted:
+        # 只有显式打开才透传：默认值与 pipeline 的默认一致（只认 asserted），
+        # 不必给每个入口的 run(...) 调用形状都多塞一个恒为 False 的参数。
+        run_kwargs["include_non_asserted"] = True
+    result = config.pipeline.run(texts, **run_kwargs)
     return _mark_document_source(result, document)
 
