@@ -19,6 +19,9 @@ class NamedEntityRecognizer:
         model_name: Optional[str] = None,
         character_names: Optional[list[str]] = None,
         strict_dict_mode: bool = False,
+        auto_discover: bool = True,
+        discover_min_freq: Optional[int] = None,
+        discover_top_k: int = 15,
     ):
         """
         Args:
@@ -26,11 +29,21 @@ class NamedEntityRecognizer:
             model_name: 模型名称，默认使用中文模型
             character_names: 自定义人物名称白名单
             strict_dict_mode: 如果为 True，只使用字典提取人物，跳过模型 NER
+            auto_discover: 词典为空且没有可用的 NER 后端时，是否从正文自动发现人名
+                （见 ``base/name_discovery.py``；发现结果只是**候选**，会在结果里标注来源）
+            discover_min_freq / discover_top_k: 自动发现的频次门槛与候选上限。
+                ``min_freq`` 默认按文本长度自适应（长文 10 次，短文本 2 次），
+                否则几千字的短篇一个名字都进不来。
         """
         self.backend = backend
         self._nlp = None
         self.character_names = set(character_names or [])
         self.strict_dict_mode = strict_dict_mode
+        self.auto_discover = auto_discover
+        self.discover_min_freq = discover_min_freq
+        self.discover_top_k = discover_top_k
+        # 自动发现出来的名字（供上层写「来源」说明；不是权威词典）
+        self.discovered_names: list[str] = []
 
         if strict_dict_mode:
             return  # Skip loading models
@@ -82,6 +95,21 @@ class NamedEntityRecognizer:
                     results.add(name)
 
         if self.strict_dict_mode or self.backend == "dict":
+            if not results and self.auto_discover and not self.strict_dict_mode:
+                # 既没人物表、也没有 NER 模型：从正文里发现人名。
+                # 不这么做的话 characters 会是空的 → 关系图/画像全空（真机实测的坑）。
+                from .name_discovery import discover_characters
+
+                min_freq = self.discover_min_freq
+                if min_freq is None:
+                    # 长文按 10 次起（噪声少），短文本降到 2 次（否则一个名字都不够）
+                    min_freq = max(2, min(10, len(text) // 2000))
+                found = discover_characters(
+                    text, min_freq=min_freq, top_k=self.discover_top_k
+                )
+                if found:
+                    self.discovered_names = found
+                    results.update(found)
             return list(results)
 
         # 2. spaCy NER

@@ -477,7 +477,10 @@ class NarrativePipeline:
             asserted_event_count=len(events_asserted),
             relation_modality_counts=count_modalities(relations_all),
             relations_excluded=relations_excluded,
-            analysis_notes=_analysis_notes(characters, events_all, relations),
+            analysis_notes=_analysis_notes(
+                characters, events_all, relations,
+                discovered=getattr(self.ner, "discovered_names", None),
+            ),
         )
 
         # 这里 NarrativeGenerator 需要一个字典，为了兼容我们先将其 dump
@@ -658,19 +661,31 @@ def _collect_mentions(
     return mentions
 
 
-def _analysis_notes(characters: list[str], events: list, relations: list) -> list[str]:
+def _analysis_notes(characters: list[str], events: list, relations: list,
+                    discovered: Optional[list[str]] = None) -> list[str]:
     """这次结果能不能用——把「没算出来」和「本来就没有」分开说。
 
     真实长文实测（《兄弟》426K 字）暴露的问题：机器上没装 spaCy 中文模型、调用方
     又没给人物表时，后端起不来 NER 就降级成词典模式，而词典是空的 → characters
     为空 → 关系图、画像、命运预测全是空。结果对象本身看不出原因，读者会以为
     「这本书没有人物关系」。这里给一条人读的说明。
+
+    现在补了「本地自动发现人名」：仍然要标注出来源，因为那是**候选**，不是权威词典。
     """
     notes: list[str] = []
+    if discovered:
+        notes.append(
+            "人物是从正文自动发现的候选（没有提供人物表，也没有可用的 NER 后端）："
+            + "、".join(discovered[:8])
+            + ("…" if len(discovered) > 8 else "")
+            + "。这些名字可能有误判或漏掉别称，核对后再用于结论；"
+            "要精确请显式传人物表。"
+        )
     if not characters:
         notes.append(
             "没有识别到人物：既没有传入人物表（character_names），也没有可用的 NER 后端"
-            "（spaCy 中文模型或 transformers 模型）。因此关系图、人物画像、命运预测都是空的——"
+            "（spaCy 中文模型或 transformers 模型），从正文自动发现也没找到候选"
+            "（文本可能太短，或人名不合常见姓氏）。因此关系图、人物画像、命运预测都是空的——"
             "这不代表原文里没有人物。补词典（NarrativePipeline(character_names=[...])）"
             "或安装 spaCy 中文模型后重跑。"
         )

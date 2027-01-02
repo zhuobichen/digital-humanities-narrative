@@ -71,8 +71,12 @@ def test_different_positions_of_the_same_pair_are_kept(monkeypatch):
 
 
 def test_empty_character_set_explains_the_empty_graph():
-    """没人物表也没 NER 后端时，必须说清「空图不代表原文没人物」。"""
-    document = parse_document("李光头说，宋钢你回去吧。宋钢说，我不回去。")
+    """人物真的找不到时，必须说清「空图不代表原文没人物」。
+
+    注意：这里不能用含「李光头/宋钢」的句子——本地自动发现会把它们捞出来，
+    于是根本不会走到"空"这条分支。要测的是**发现也没找到**的情形。
+    """
+    document = parse_document("他们走了。他们说，走吧。他们都走了。")
     result = run_document(document, RunConfig(pipeline=NarrativePipeline(), verbose=False))
 
     assert result.characters == []
