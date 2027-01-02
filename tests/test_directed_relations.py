@@ -79,3 +79,21 @@ def test_to_undirected_merges_both_directions():
     edge = merged[0]
     assert edge["weight"] == 3
     assert {d["from"] for d in edge["directions"]} == {"甲", "乙"}
+
+
+def test_passive_sentence_flips_the_direction():
+    """「李四被张三打了」的施事是张三。按句内先后配对会得到反方向，必须翻转。
+
+    难例集「被动句」类曾经 6 条全反（`scripts_eval_hard_cases.py`），根因就在这里。
+    """
+    rels = extract_directed_relations("李四被张三打了。", ["李四", "张三"])
+    pairs = {(r["source"], r["target"]) for r in rels}
+    assert ("张三", "李四") in pairs, pairs
+    assert ("李四", "张三") not in pairs, pairs
+
+
+def test_causative_let_is_not_flipped():
+    """「张三让李四走」里的「让」是致使，不是被动——方向不能翻。"""
+    rels = extract_directed_relations("张三让李四走了。", ["张三", "李四"])
+    pairs = {(r["source"], r["target"]) for r in rels}
+    assert ("张三", "李四") in pairs, pairs

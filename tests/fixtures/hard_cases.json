@@ -1,0 +1,2013 @@
+{
+ "version": 1,
+ "cases": [
+  {
+   "id": "001",
+   "category": "同名异人",
+   "text": "王强走进教室，李雷站起来。王强在操场跑步，李雷在教室看书。",
+   "chars": [
+    "王强",
+    "李雷"
+   ],
+   "expect": {
+    "chars_include": [
+     "王强",
+     "李雷"
+    ],
+    "chars_exclude": [
+     "王"
+    ]
+   }
+  },
+  {
+   "id": "002",
+   "category": "同名异人",
+   "text": "王强把书交给李雷。另一个王强从门外进来，李雷回头看了一眼。",
+   "chars": [
+    "王强",
+    "李雷"
+   ],
+   "expect": {
+    "chars_include": [
+     "王强",
+     "李雷"
+    ],
+    "chars_exclude": [
+     "王"
+    ]
+   }
+  },
+  {
+   "id": "003",
+   "category": "同名异人",
+   "text": "王强说，李雷你走吧。李雷说，王强你先走。",
+   "chars": [
+    "王强",
+    "李雷"
+   ],
+   "expect": {
+    "chars_include": [
+     "王强",
+     "李雷"
+    ],
+    "chars_exclude": [
+     "王"
+    ]
+   }
+  },
+  {
+   "id": "004",
+   "category": "同名异人",
+   "text": "王强打了李雷一拳。王强扶起李雷，说自己不是故意的。",
+   "chars": [
+    "王强",
+    "李雷"
+   ],
+   "expect": {
+    "chars_include": [
+     "王强",
+     "李雷"
+    ],
+    "chars_exclude": [
+     "王"
+    ]
+   }
+  },
+  {
+   "id": "005",
+   "category": "同名异人",
+   "text": "李雷问王强去哪里。王强说去县城。",
+   "chars": [
+    "王强",
+    "李雷"
+   ],
+   "expect": {
+    "chars_include": [
+     "王强",
+     "李雷"
+    ],
+    "chars_exclude": [
+     "王"
+    ]
+   }
+  },
+  {
+   "id": "006",
+   "category": "同名异人",
+   "text": "王强和李雷一起下地干活。王强后来参了军，李雷留在村里。",
+   "chars": [
+    "王强",
+    "李雷"
+   ],
+   "expect": {
+    "chars_include": [
+     "王强",
+     "李雷"
+    ],
+    "chars_exclude": [
+     "王"
+    ]
+   }
+  },
+  {
+   "id": "007",
+   "category": "别名揭晓",
+   "text": "阿禾向许舟求助。许舟救了林禾。原来阿禾就是林禾。",
+   "chars": [
+    "林禾",
+    "阿禾"
+   ],
+   "expect": {
+    "mentions": {
+     "raw": "阿禾",
+     "canonical": "林禾"
+    },
+    "contains_event": ""
+   }
+  },
+  {
+   "id": "008",
+   "category": "别名揭晓",
+   "text": "小名拉着张建国的手。原来小名就是张建国。",
+   "chars": [
+    "张建国",
+    "小名"
+   ],
+   "expect": {
+    "mentions": {
+     "raw": "小名",
+     "canonical": "张建国"
+    },
+    "contains_event": ""
+   }
+  },
+  {
+   "id": "009",
+   "category": "别名揭晓",
+   "text": "老王喝了一口酒。王德发笑了，老王也笑了。",
+   "chars": [
+    "王德发",
+    "老王"
+   ],
+   "expect": {
+    "mentions": {
+     "raw": "老王",
+     "canonical": "王德发"
+    },
+    "contains_event": ""
+   }
+  },
+  {
+   "id": "010",
+   "category": "别名揭晓",
+   "text": "二哥把碗放下。赵胜利不说话，二哥也不说话。",
+   "chars": [
+    "赵胜利",
+    "二哥"
+   ],
+   "expect": {
+    "mentions": {
+     "raw": "二哥",
+     "canonical": "赵胜利"
+    },
+    "contains_event": ""
+   }
+  },
+  {
+   "id": "011",
+   "category": "别名揭晓",
+   "text": "阿妹哭了。李兰抱住阿妹。",
+   "chars": [
+    "李兰",
+    "阿妹"
+   ],
+   "expect": {
+    "mentions": {
+     "raw": "阿妹",
+     "canonical": "李兰"
+    },
+    "contains_event": ""
+   }
+  },
+  {
+   "id": "012",
+   "category": "别名揭晓",
+   "text": "三娃跑了。刘建军在后面喊三娃。",
+   "chars": [
+    "刘建军",
+    "三娃"
+   ],
+   "expect": {
+    "mentions": {
+     "raw": "三娃",
+     "canonical": "刘建军"
+    },
+    "contains_event": ""
+   }
+  },
+  {
+   "id": "013",
+   "category": "零主语",
+   "text": "李四坐在地上哭。他哭得很伤心。",
+   "chars": [
+    "张三",
+    "李四"
+   ],
+   "expect": {
+    "chars_exclude": [
+     "他",
+     "她",
+     "他们"
+    ]
+   }
+  },
+  {
+   "id": "014",
+   "category": "零主语",
+   "text": "张三推开门。她正在屋里缝衣服。",
+   "chars": [
+    "张三",
+    "李四"
+   ],
+   "expect": {
+    "chars_exclude": [
+     "他",
+     "她",
+     "他们"
+    ]
+   }
+  },
+  {
+   "id": "015",
+   "category": "零主语",
+   "text": "李四把碗摔了。他没有说话。",
+   "chars": [
+    "张三",
+    "李四"
+   ],
+   "expect": {
+    "chars_exclude": [
+     "他",
+     "她",
+     "他们"
+    ]
+   }
+  },
+  {
+   "id": "016",
+   "category": "零主语",
+   "text": "张三走了。她跟着走了。",
+   "chars": [
+    "张三",
+    "李四"
+   ],
+   "expect": {
+    "chars_exclude": [
+     "他",
+     "她",
+     "他们"
+    ]
+   }
+  },
+  {
+   "id": "017",
+   "category": "零主语",
+   "text": "李四喊了一声。他自己也吓了一跳。",
+   "chars": [
+    "张三",
+    "李四"
+   ],
+   "expect": {
+    "chars_exclude": [
+     "他",
+     "她",
+     "他们"
+    ]
+   }
+  },
+  {
+   "id": "018",
+   "category": "零主语",
+   "text": "张三抬起头。她看见窗外下雪了。",
+   "chars": [
+    "张三",
+    "李四"
+   ],
+   "expect": {
+    "chars_exclude": [
+     "他",
+     "她",
+     "他们"
+    ]
+   }
+  },
+  {
+   "id": "019",
+   "category": "被动句",
+   "text": "李四被张三打了。",
+   "chars": [
+    "张三",
+    "李四"
+   ],
+   "expect": {
+    "relation": {
+     "source": "张三",
+     "target": "李四",
+     "direction": true
+    }
+   }
+  },
+  {
+   "id": "020",
+   "category": "被动句",
+   "text": "王五被赵六骂了一顿。",
+   "chars": [
+    "赵六",
+    "王五"
+   ],
+   "expect": {
+    "relation": {
+     "source": "赵六",
+     "target": "王五",
+     "direction": true
+    }
+   }
+  },
+  {
+   "id": "021",
+   "category": "被动句",
+   "text": "张三被李四推倒在地。",
+   "chars": [
+    "李四",
+    "张三"
+   ],
+   "expect": {
+    "relation": {
+     "source": "李四",
+     "target": "张三",
+     "direction": true
+    }
+   }
+  },
+  {
+   "id": "022",
+   "category": "被动句",
+   "text": "小红被小明救了起来。",
+   "chars": [
+    "小明",
+    "小红"
+   ],
+   "expect": {
+    "relation": {
+     "source": "小明",
+     "target": "小红",
+     "direction": true
+    }
+   }
+  },
+  {
+   "id": "023",
+   "category": "被动句",
+   "text": "老刘被儿子送进了医院。",
+   "chars": [
+    "儿子",
+    "老刘",
+    "儿子"
+   ],
+   "expect": {
+    "relation": {
+     "source": "儿子",
+     "target": "老刘",
+     "direction": true
+    }
+   }
+  },
+  {
+   "id": "024",
+   "category": "被动句",
+   "text": "村民被洪水围困了三天。",
+   "chars": [
+    "洪水",
+    "村民"
+   ],
+   "expect": {
+    "relation": {
+     "source": "洪水",
+     "target": "村民",
+     "direction": true
+    }
+   }
+  },
+  {
+   "id": "025",
+   "category": "把字句",
+   "text": "张三把李四推倒在地上。",
+   "chars": [
+    "张三",
+    "李四"
+   ],
+   "expect": {
+    "relation": {
+     "source": "张三",
+     "target": "李四",
+     "direction": true
+    }
+   }
+  },
+  {
+   "id": "026",
+   "category": "把字句",
+   "text": "李四把书交给了张三。",
+   "chars": [
+    "李四",
+    "张三"
+   ],
+   "expect": {
+    "relation": {
+     "source": "李四",
+     "target": "张三",
+     "direction": true
+    }
+   }
+  },
+  {
+   "id": "027",
+   "category": "把字句",
+   "text": "王五把赵六的自行车骑走了。",
+   "chars": [
+    "王五",
+    "赵六"
+   ],
+   "expect": {
+    "relation": {
+     "source": "王五",
+     "target": "赵六",
+     "direction": true
+    }
+   }
+  },
+  {
+   "id": "028",
+   "category": "把字句",
+   "text": "老刘把儿子送到车站。",
+   "chars": [
+    "老刘",
+    "儿子",
+    "儿子"
+   ],
+   "expect": {
+    "relation": {
+     "source": "老刘",
+     "target": "儿子",
+     "direction": true
+    }
+   }
+  },
+  {
+   "id": "029",
+   "category": "把字句",
+   "text": "张三把钱塞进李四的口袋。",
+   "chars": [
+    "张三",
+    "李四"
+   ],
+   "expect": {
+    "relation": {
+     "source": "张三",
+     "target": "李四",
+     "direction": true
+    }
+   }
+  },
+  {
+   "id": "030",
+   "category": "把字句",
+   "text": "李四把门关上了。",
+   "chars": [
+    "李四"
+   ],
+   "expect": {
+    "chars_include": [
+     "李四"
+    ]
+   }
+  },
+  {
+   "id": "031",
+   "category": "转述",
+   "text": "张三说李四偷了钱。",
+   "chars": [
+    "张三",
+    "李四",
+    "王五",
+    "赵六",
+    "老刘",
+    "邻居们"
+   ],
+   "expect": {
+    "modality_in": [
+     "reported"
+    ]
+   }
+  },
+  {
+   "id": "032",
+   "category": "转述",
+   "text": "李四听说张三要走了。",
+   "chars": [
+    "张三",
+    "李四",
+    "王五",
+    "赵六",
+    "老刘",
+    "邻居们"
+   ],
+   "expect": {
+    "modality_in": [
+     "reported"
+    ]
+   }
+  },
+  {
+   "id": "033",
+   "category": "转述",
+   "text": "邻居们议论王五把房子卖了。",
+   "chars": [
+    "张三",
+    "李四",
+    "王五",
+    "赵六",
+    "老刘",
+    "邻居们"
+   ],
+   "expect": {
+    "modality_in": [
+     "reported"
+    ]
+   }
+  },
+  {
+   "id": "034",
+   "category": "转述",
+   "text": "赵六告诉李四，张三没有回来。",
+   "chars": [
+    "张三",
+    "李四",
+    "王五",
+    "赵六",
+    "老刘",
+    "邻居们"
+   ],
+   "expect": {
+    "modality_in": [
+     "reported"
+    ]
+   }
+  },
+  {
+   "id": "035",
+   "category": "转述",
+   "text": "有人说张三救了李四。",
+   "chars": [
+    "张三",
+    "李四",
+    "王五",
+    "赵六",
+    "老刘",
+    "邻居们"
+   ],
+   "expect": {
+    "modality_in": [
+     "reported"
+    ]
+   }
+  },
+  {
+   "id": "036",
+   "category": "转述",
+   "text": "老刘讲，当年张三打过李四。",
+   "chars": [
+    "张三",
+    "李四",
+    "王五",
+    "赵六",
+    "老刘",
+    "邻居们"
+   ],
+   "expect": {
+    "modality_in": [
+     "reported"
+    ]
+   }
+  },
+  {
+   "id": "037",
+   "category": "否定",
+   "text": "张三没有救李四。",
+   "chars": [
+    "张三",
+    "李四",
+    "儿子"
+   ],
+   "expect": {
+    "modality_in": [
+     "negated"
+    ]
+   }
+  },
+  {
+   "id": "038",
+   "category": "否定",
+   "text": "李四不曾答应张三。",
+   "chars": [
+    "李四",
+    "张三",
+    "儿子"
+   ],
+   "expect": {
+    "modality_in": [
+     "negated"
+    ]
+   }
+  },
+  {
+   "id": "039",
+   "category": "否定",
+   "text": "王五没有打赵六。",
+   "chars": [
+    "王五",
+    "赵六",
+    "儿子"
+   ],
+   "expect": {
+    "modality_in": [
+     "negated"
+    ]
+   }
+  },
+  {
+   "id": "040",
+   "category": "否定",
+   "text": "老刘没把钱给儿子。",
+   "chars": [
+    "老刘",
+    "儿子",
+    "儿子"
+   ],
+   "expect": {
+    "modality_in": [
+     "negated"
+    ]
+   }
+  },
+  {
+   "id": "041",
+   "category": "否定",
+   "text": "张三并未离开村子。",
+   "chars": [
+    "张三",
+    "儿子"
+   ],
+   "expect": {
+    "modality_in": [
+     "negated"
+    ]
+   }
+  },
+  {
+   "id": "042",
+   "category": "否定",
+   "text": "李四从不喝酒。",
+   "chars": [
+    "李四",
+    "儿子"
+   ],
+   "expect": {
+    "modality_in": [
+     "negated"
+    ]
+   }
+  },
+  {
+   "id": "043",
+   "category": "条件",
+   "text": "如果张三救了李四，李四就能活下来。",
+   "chars": [
+    "张三",
+    "李四",
+    "王五",
+    "赵六",
+    "老刘"
+   ],
+   "expect": {
+    "modality_in": [
+     "conditional"
+    ]
+   }
+  },
+  {
+   "id": "044",
+   "category": "条件",
+   "text": "要是李四肯答应，张三便不再追究。",
+   "chars": [
+    "张三",
+    "李四",
+    "王五",
+    "赵六",
+    "老刘"
+   ],
+   "expect": {
+    "modality_in": [
+     "conditional"
+    ]
+   }
+  },
+  {
+   "id": "045",
+   "category": "条件",
+   "text": "只要王五到场，赵六就会让步。",
+   "chars": [
+    "张三",
+    "李四",
+    "王五",
+    "赵六",
+    "老刘"
+   ],
+   "expect": {
+    "modality_in": [
+     "conditional"
+    ]
+   }
+  },
+  {
+   "id": "046",
+   "category": "条件",
+   "text": "张三若把钱还上，李四就撤诉。",
+   "chars": [
+    "张三",
+    "李四",
+    "王五",
+    "赵六",
+    "老刘"
+   ],
+   "expect": {
+    "modality_in": [
+     "conditional"
+    ]
+   }
+  },
+  {
+   "id": "047",
+   "category": "条件",
+   "text": "倘若老刘回来了，家里就有主心骨。",
+   "chars": [
+    "张三",
+    "李四",
+    "王五",
+    "赵六",
+    "老刘"
+   ],
+   "expect": {
+    "modality_in": [
+     "conditional"
+    ]
+   }
+  },
+  {
+   "id": "048",
+   "category": "条件",
+   "text": "李四要是当初听张三的，也不至于如此。",
+   "chars": [
+    "张三",
+    "李四",
+    "王五",
+    "赵六",
+    "老刘"
+   ],
+   "expect": {
+    "modality_in": [
+     "conditional"
+    ]
+   }
+  },
+  {
+   "id": "049",
+   "category": "愿望",
+   "text": "但愿张三能救李四。",
+   "chars": [
+    "张三",
+    "李四",
+    "王五",
+    "赵六",
+    "老刘",
+    "儿子"
+   ],
+   "expect": {
+    "modality_in": [
+     "wish",
+     "conditional"
+    ]
+   }
+  },
+  {
+   "id": "050",
+   "category": "愿望",
+   "text": "李四希望张三早点回来。",
+   "chars": [
+    "张三",
+    "李四",
+    "王五",
+    "赵六",
+    "老刘",
+    "儿子"
+   ],
+   "expect": {
+    "modality_in": [
+     "wish",
+     "conditional"
+    ]
+   }
+  },
+  {
+   "id": "051",
+   "category": "愿望",
+   "text": "张三盼着李四原谅他。",
+   "chars": [
+    "张三",
+    "李四",
+    "王五",
+    "赵六",
+    "老刘",
+    "儿子"
+   ],
+   "expect": {
+    "modality_in": [
+     "wish",
+     "conditional"
+    ]
+   }
+  },
+  {
+   "id": "052",
+   "category": "愿望",
+   "text": "王五真想让赵六去一趟。",
+   "chars": [
+    "张三",
+    "李四",
+    "王五",
+    "赵六",
+    "老刘",
+    "儿子"
+   ],
+   "expect": {
+    "modality_in": [
+     "wish",
+     "conditional"
+    ]
+   }
+  },
+  {
+   "id": "053",
+   "category": "愿望",
+   "text": "要是能再见李四一面就好了，张三心想。",
+   "chars": [
+    "张三",
+    "李四",
+    "王五",
+    "赵六",
+    "老刘",
+    "儿子"
+   ],
+   "expect": {
+    "modality_in": [
+     "wish",
+     "conditional"
+    ]
+   }
+  },
+  {
+   "id": "054",
+   "category": "愿望",
+   "text": "老刘多想儿子留在身边。",
+   "chars": [
+    "张三",
+    "李四",
+    "王五",
+    "赵六",
+    "老刘",
+    "儿子"
+   ],
+   "expect": {
+    "modality_in": [
+     "wish",
+     "conditional"
+    ]
+   }
+  },
+  {
+   "id": "055",
+   "category": "双重否定",
+   "text": "张三不是没有救李四。",
+   "chars": [
+    "张三",
+    "李四",
+    "王五",
+    "赵六",
+    "老刘",
+    "儿子"
+   ],
+   "expect": {
+    "modality_in": [
+     "asserted",
+     "negated"
+    ]
+   }
+  },
+  {
+   "id": "056",
+   "category": "双重否定",
+   "text": "李四并非不肯答应张三。",
+   "chars": [
+    "张三",
+    "李四",
+    "王五",
+    "赵六",
+    "老刘",
+    "儿子"
+   ],
+   "expect": {
+    "modality_in": [
+     "asserted",
+     "negated"
+    ]
+   }
+  },
+  {
+   "id": "057",
+   "category": "双重否定",
+   "text": "王五未尝不想打赵六。",
+   "chars": [
+    "张三",
+    "李四",
+    "王五",
+    "赵六",
+    "老刘",
+    "儿子"
+   ],
+   "expect": {
+    "modality_in": [
+     "asserted",
+     "negated"
+    ]
+   }
+  },
+  {
+   "id": "058",
+   "category": "双重否定",
+   "text": "老刘不得不把儿子送走。",
+   "chars": [
+    "张三",
+    "李四",
+    "王五",
+    "赵六",
+    "老刘",
+    "儿子"
+   ],
+   "expect": {
+    "modality_in": [
+     "asserted",
+     "negated"
+    ]
+   }
+  },
+  {
+   "id": "059",
+   "category": "双重否定",
+   "text": "张三不能不承认，李四说得对。",
+   "chars": [
+    "张三",
+    "李四",
+    "王五",
+    "赵六",
+    "老刘",
+    "儿子"
+   ],
+   "expect": {
+    "modality_in": [
+     "asserted",
+     "negated"
+    ]
+   }
+  },
+  {
+   "id": "060",
+   "category": "双重否定",
+   "text": "李四没有理由不回来。",
+   "chars": [
+    "张三",
+    "李四",
+    "王五",
+    "赵六",
+    "老刘",
+    "儿子"
+   ],
+   "expect": {
+    "modality_in": [
+     "asserted",
+     "negated"
+    ]
+   }
+  },
+  {
+   "id": "061",
+   "category": "倒叙时间",
+   "text": "三年前，张三救了李四。",
+   "chars": [
+    "张三",
+    "李四",
+    "王五",
+    "赵六",
+    "老刘"
+   ],
+   "expect": {
+    "time_null": true
+   }
+  },
+  {
+   "id": "062",
+   "category": "倒叙时间",
+   "text": "半年前，李四离开了村子。",
+   "chars": [
+    "张三",
+    "李四",
+    "王五",
+    "赵六",
+    "老刘"
+   ],
+   "expect": {
+    "time_null": true
+   }
+  },
+  {
+   "id": "063",
+   "category": "倒叙时间",
+   "text": "五天后，王五回到了县城。",
+   "chars": [
+    "张三",
+    "李四",
+    "王五",
+    "赵六",
+    "老刘"
+   ],
+   "expect": {
+    "time_null": true
+   }
+  },
+  {
+   "id": "064",
+   "category": "倒叙时间",
+   "text": "两个月前，赵六把房子卖了。",
+   "chars": [
+    "张三",
+    "李四",
+    "王五",
+    "赵六",
+    "老刘"
+   ],
+   "expect": {
+    "time_null": true
+   }
+  },
+  {
+   "id": "065",
+   "category": "倒叙时间",
+   "text": "十年前，老刘还是个货郎。",
+   "chars": [
+    "张三",
+    "李四",
+    "王五",
+    "赵六",
+    "老刘"
+   ],
+   "expect": {
+    "time_null": true
+   }
+  },
+  {
+   "id": "066",
+   "category": "倒叙时间",
+   "text": "上个月，张三见过李四一面。",
+   "chars": [
+    "张三",
+    "李四",
+    "王五",
+    "赵六",
+    "老刘"
+   ],
+   "expect": {
+    "time_null": true
+   }
+  },
+  {
+   "id": "067",
+   "category": "相对时间有锚点",
+   "text": "第二天，张三救了李四。",
+   "chars": [
+    "张三",
+    "李四",
+    "王五",
+    "赵六",
+    "老刘"
+   ],
+   "expect": {
+    "time_anchored": true
+   }
+  },
+  {
+   "id": "068",
+   "category": "相对时间有锚点",
+   "text": "三天后，李四回到了村里。",
+   "chars": [
+    "张三",
+    "李四",
+    "王五",
+    "赵六",
+    "老刘"
+   ],
+   "expect": {
+    "time_anchored": true
+   }
+  },
+  {
+   "id": "069",
+   "category": "相对时间有锚点",
+   "text": "半个月前，王五见过赵六。",
+   "chars": [
+    "张三",
+    "李四",
+    "王五",
+    "赵六",
+    "老刘"
+   ],
+   "expect": {
+    "time_anchored": true
+   }
+  },
+  {
+   "id": "070",
+   "category": "相对时间有锚点",
+   "text": "下周，老刘要去县城。",
+   "chars": [
+    "张三",
+    "李四",
+    "王五",
+    "赵六",
+    "老刘"
+   ],
+   "expect": {
+    "time_anchored": true
+   }
+  },
+  {
+   "id": "071",
+   "category": "相对时间有锚点",
+   "text": "昨天晚上，张三找了李四。",
+   "chars": [
+    "张三",
+    "李四",
+    "王五",
+    "赵六",
+    "老刘"
+   ],
+   "expect": {
+    "time_anchored": true
+   }
+  },
+  {
+   "id": "072",
+   "category": "相对时间有锚点",
+   "text": "明天，李四就要走了。",
+   "chars": [
+    "张三",
+    "李四",
+    "王五",
+    "赵六",
+    "老刘"
+   ],
+   "expect": {
+    "time_anchored": true
+   }
+  },
+  {
+   "id": "073",
+   "category": "代词与自称",
+   "text": "俺李四不怕。张三笑了。",
+   "chars": [
+    "张三",
+    "李四"
+   ],
+   "expect": {
+    "chars_exclude": [
+     "俺",
+     "咱们",
+     "他们",
+     "自己"
+    ]
+   }
+  },
+  {
+   "id": "074",
+   "category": "代词与自称",
+   "text": "张三自称俺，李四听着别扭。",
+   "chars": [
+    "张三",
+    "李四"
+   ],
+   "expect": {
+    "chars_exclude": [
+     "俺",
+     "咱们",
+     "他们",
+     "自己"
+    ]
+   }
+  },
+  {
+   "id": "075",
+   "category": "代词与自称",
+   "text": "他们三个都走了，李四留下。",
+   "chars": [
+    "张三",
+    "李四"
+   ],
+   "expect": {
+    "chars_exclude": [
+     "俺",
+     "咱们",
+     "他们",
+     "自己"
+    ]
+   }
+  },
+  {
+   "id": "076",
+   "category": "代词与自称",
+   "text": "咱们走吧，张三对李四说。",
+   "chars": [
+    "张三",
+    "李四"
+   ],
+   "expect": {
+    "chars_exclude": [
+     "俺",
+     "咱们",
+     "他们",
+     "自己"
+    ]
+   }
+  },
+  {
+   "id": "077",
+   "category": "代词与自称",
+   "text": "李四自己也知道，张三不会来。",
+   "chars": [
+    "张三",
+    "李四"
+   ],
+   "expect": {
+    "chars_exclude": [
+     "俺",
+     "咱们",
+     "他们",
+     "自己"
+    ]
+   }
+  },
+  {
+   "id": "078",
+   "category": "代词与自称",
+   "text": "张三、李四他们俩一起下地。",
+   "chars": [
+    "张三",
+    "李四"
+   ],
+   "expect": {
+    "chars_exclude": [
+     "俺",
+     "咱们",
+     "他们",
+     "自己"
+    ]
+   }
+  },
+  {
+   "id": "079",
+   "category": "旁人提及",
+   "text": "张三对李四说，王五走了。",
+   "chars": [
+    "张三",
+    "李四",
+    "王五"
+   ],
+   "expect": {
+    "relation": {
+     "source": "张三",
+     "target": "李四",
+     "direction": false
+    }
+   }
+  },
+  {
+   "id": "080",
+   "category": "旁人提及",
+   "text": "李四跟张三讲，王五不回来了。",
+   "chars": [
+    "李四",
+    "张三",
+    "王五"
+   ],
+   "expect": {
+    "relation": {
+     "source": "李四",
+     "target": "张三",
+     "direction": false
+    }
+   }
+  },
+  {
+   "id": "081",
+   "category": "旁人提及",
+   "text": "老刘问张三，李四去哪了。",
+   "chars": [
+    "老刘",
+    "张三",
+    "王五"
+   ],
+   "expect": {
+    "relation": {
+     "source": "老刘",
+     "target": "张三",
+     "direction": false
+    }
+   }
+  },
+  {
+   "id": "082",
+   "category": "旁人提及",
+   "text": "赵六告诉王五，张三被打了。",
+   "chars": [
+    "赵六",
+    "王五",
+    "王五"
+   ],
+   "expect": {
+    "relation": {
+     "source": "赵六",
+     "target": "王五",
+     "direction": false
+    }
+   }
+  },
+  {
+   "id": "083",
+   "category": "旁人提及",
+   "text": "张三嘱咐李四，别告诉王五。",
+   "chars": [
+    "张三",
+    "李四",
+    "王五"
+   ],
+   "expect": {
+    "relation": {
+     "source": "张三",
+     "target": "李四",
+     "direction": false
+    }
+   }
+  },
+  {
+   "id": "084",
+   "category": "旁人提及",
+   "text": "李四对着张三叹气，说王五可怜。",
+   "chars": [
+    "李四",
+    "张三",
+    "王五"
+   ],
+   "expect": {
+    "relation": {
+     "source": "李四",
+     "target": "张三",
+     "direction": false
+    }
+   }
+  },
+  {
+   "id": "085",
+   "category": "地点与组织",
+   "text": "卡塞尔学院开学了。",
+   "chars": [],
+   "expect": {
+    "chars_exclude": [
+     "卡塞尔",
+     "卡塞尔学院",
+     "仕兰中学",
+     "芝加哥",
+     "学生会",
+     "狮心会",
+     "东京"
+    ],
+    "book": "longzu"
+   }
+  },
+  {
+   "id": "086",
+   "category": "地点与组织",
+   "text": "仕兰中学离卡塞尔学院不远。",
+   "chars": [],
+   "expect": {
+    "chars_exclude": [
+     "卡塞尔",
+     "卡塞尔学院",
+     "仕兰中学",
+     "芝加哥",
+     "学生会",
+     "狮心会",
+     "东京"
+    ],
+    "book": "longzu"
+   }
+  },
+  {
+   "id": "087",
+   "category": "地点与组织",
+   "text": "芝加哥的冬天很冷。",
+   "chars": [],
+   "expect": {
+    "chars_exclude": [
+     "卡塞尔",
+     "卡塞尔学院",
+     "仕兰中学",
+     "芝加哥",
+     "学生会",
+     "狮心会",
+     "东京"
+    ],
+    "book": "longzu"
+   }
+  },
+  {
+   "id": "088",
+   "category": "地点与组织",
+   "text": "学生会贴出了通知。",
+   "chars": [],
+   "expect": {
+    "chars_exclude": [
+     "卡塞尔",
+     "卡塞尔学院",
+     "仕兰中学",
+     "芝加哥",
+     "学生会",
+     "狮心会",
+     "东京"
+    ],
+    "book": "longzu"
+   }
+  },
+  {
+   "id": "089",
+   "category": "地点与组织",
+   "text": "狮心会的会长来了。",
+   "chars": [],
+   "expect": {
+    "chars_exclude": [
+     "卡塞尔",
+     "卡塞尔学院",
+     "仕兰中学",
+     "芝加哥",
+     "学生会",
+     "狮心会",
+     "东京"
+    ],
+    "book": "longzu"
+   }
+  },
+  {
+   "id": "090",
+   "category": "地点与组织",
+   "text": "东京的雨下了一夜。",
+   "chars": [],
+   "expect": {
+    "chars_exclude": [
+     "卡塞尔",
+     "卡塞尔学院",
+     "仕兰中学",
+     "芝加哥",
+     "学生会",
+     "狮心会",
+     "东京"
+    ],
+    "book": "longzu"
+   }
+  },
+  {
+   "id": "091",
+   "category": "官职称谓",
+   "text": "李厂长走进车间，工人们都站起来。",
+   "chars": [
+    "李厂长",
+    "王主任",
+    "赵科长",
+    "孙大夫",
+    "老刘",
+    "张队长",
+    "李老师"
+   ],
+   "expect": {}
+  },
+  {
+   "id": "092",
+   "category": "官职称谓",
+   "text": "王主任签了字，赵科长没有签。",
+   "chars": [
+    "李厂长",
+    "王主任",
+    "赵科长",
+    "孙大夫",
+    "老刘",
+    "张队长",
+    "李老师"
+   ],
+   "expect": {}
+  },
+  {
+   "id": "093",
+   "category": "官职称谓",
+   "text": "孙大夫给李四看了病。",
+   "chars": [
+    "李厂长",
+    "王主任",
+    "赵科长",
+    "孙大夫",
+    "老刘",
+    "张队长",
+    "李老师"
+   ],
+   "expect": {}
+  },
+  {
+   "id": "094",
+   "category": "官职称谓",
+   "text": "老刘是村里的会计。",
+   "chars": [
+    "李厂长",
+    "王主任",
+    "赵科长",
+    "孙大夫",
+    "老刘",
+    "张队长",
+    "李老师"
+   ],
+   "expect": {}
+  },
+  {
+   "id": "095",
+   "category": "官职称谓",
+   "text": "张队长带着人上山了。",
+   "chars": [
+    "李厂长",
+    "王主任",
+    "赵科长",
+    "孙大夫",
+    "老刘",
+    "张队长",
+    "李老师"
+   ],
+   "expect": {}
+  },
+  {
+   "id": "096",
+   "category": "官职称谓",
+   "text": "李老师把作业发下来。",
+   "chars": [
+    "李厂长",
+    "王主任",
+    "赵科长",
+    "孙大夫",
+    "老刘",
+    "张队长",
+    "李老师"
+   ],
+   "expect": {}
+  },
+  {
+   "id": "097",
+   "category": "一句多事件",
+   "text": "张三骂了李四，又打了李四。",
+   "chars": [
+    "张三",
+    "李四",
+    "王五",
+    "赵六",
+    "老刘",
+    "儿子"
+   ],
+   "expect": {
+    "min_asserted_events": 2
+   }
+  },
+  {
+   "id": "098",
+   "category": "一句多事件",
+   "text": "李四摔了碗，推开门就跑了出去。",
+   "chars": [
+    "张三",
+    "李四",
+    "王五",
+    "赵六",
+    "老刘",
+    "儿子"
+   ],
+   "expect": {
+    "min_asserted_events": 2
+   }
+  },
+  {
+   "id": "099",
+   "category": "一句多事件",
+   "text": "王五先笑了，后来哭了。",
+   "chars": [
+    "张三",
+    "李四",
+    "王五",
+    "赵六",
+    "老刘",
+    "儿子"
+   ],
+   "expect": {
+    "min_asserted_events": 2
+   }
+  },
+  {
+   "id": "100",
+   "category": "一句多事件",
+   "text": "张三把钱数了一遍，塞进李四手里，转身走了。",
+   "chars": [
+    "张三",
+    "李四",
+    "王五",
+    "赵六",
+    "老刘",
+    "儿子"
+   ],
+   "expect": {
+    "min_asserted_events": 2
+   }
+  },
+  {
+   "id": "101",
+   "category": "一句多事件",
+   "text": "赵六抬起头，看了看张三，又低下头。",
+   "chars": [
+    "张三",
+    "李四",
+    "王五",
+    "赵六",
+    "老刘",
+    "儿子"
+   ],
+   "expect": {
+    "min_asserted_events": 2
+   }
+  },
+  {
+   "id": "102",
+   "category": "一句多事件",
+   "text": "老刘叹了口气，把儿子拉到自己身边。",
+   "chars": [
+    "张三",
+    "李四",
+    "王五",
+    "赵六",
+    "老刘",
+    "儿子"
+   ],
+   "expect": {
+    "min_asserted_events": 2
+   }
+  },
+  {
+   "id": "103",
+   "category": "否定+转述",
+   "text": "听说张三没有救李四。",
+   "chars": [
+    "张三",
+    "李四",
+    "王五",
+    "赵六",
+    "老刘",
+    "邻居们"
+   ],
+   "expect": {
+    "modality_in": [
+     "reported",
+     "negated"
+    ]
+   }
+  },
+  {
+   "id": "104",
+   "category": "否定+转述",
+   "text": "有人说李四不肯答应。",
+   "chars": [
+    "张三",
+    "李四",
+    "王五",
+    "赵六",
+    "老刘",
+    "邻居们"
+   ],
+   "expect": {
+    "modality_in": [
+     "reported",
+     "negated"
+    ]
+   }
+  },
+  {
+   "id": "105",
+   "category": "否定+转述",
+   "text": "据讲王五并没有打赵六。",
+   "chars": [
+    "张三",
+    "李四",
+    "王五",
+    "赵六",
+    "老刘",
+    "邻居们"
+   ],
+   "expect": {
+    "modality_in": [
+     "reported",
+     "negated"
+    ]
+   }
+  },
+  {
+   "id": "106",
+   "category": "否定+转述",
+   "text": "邻居们说老刘不回来了。",
+   "chars": [
+    "张三",
+    "李四",
+    "王五",
+    "赵六",
+    "老刘",
+    "邻居们"
+   ],
+   "expect": {
+    "modality_in": [
+     "reported",
+     "negated"
+    ]
+   }
+  },
+  {
+   "id": "107",
+   "category": "否定+转述",
+   "text": "有人传张三把李四卖了。",
+   "chars": [
+    "张三",
+    "李四",
+    "王五",
+    "赵六",
+    "老刘",
+    "邻居们"
+   ],
+   "expect": {
+    "modality_in": [
+     "reported",
+     "negated"
+    ]
+   }
+  },
+  {
+   "id": "108",
+   "category": "否定+转述",
+   "text": "据说李四没有收张三的钱。",
+   "chars": [
+    "张三",
+    "李四",
+    "王五",
+    "赵六",
+    "老刘",
+    "邻居们"
+   ],
+   "expect": {
+    "modality_in": [
+     "reported",
+     "negated"
+    ]
+   }
+  },
+  {
+   "id": "109",
+   "category": "长程共指",
+   "text": "张三从屋里出来。天还没亮。风很大。他缩了缩脖子。",
+   "chars": [
+    "张三",
+    "李四",
+    "王五",
+    "赵六"
+   ],
+   "expect": {
+    "chars_exclude": [
+     "他",
+     "她"
+    ]
+   }
+  },
+  {
+   "id": "110",
+   "category": "长程共指",
+   "text": "李四坐在门槛上。鸡在院子里叫。太阳升起来了。他没有起身。",
+   "chars": [
+    "张三",
+    "李四",
+    "王五",
+    "赵六"
+   ],
+   "expect": {
+    "chars_exclude": [
+     "他",
+     "她"
+    ]
+   }
+  },
+  {
+   "id": "111",
+   "category": "长程共指",
+   "text": "王五走进院子。狗叫了两声。邻居探出头来。他摆了摆手。",
+   "chars": [
+    "张三",
+    "李四",
+    "王五",
+    "赵六"
+   ],
+   "expect": {
+    "chars_exclude": [
+     "他",
+     "她"
+    ]
+   }
+  },
+  {
+   "id": "112",
+   "category": "长程共指",
+   "text": "张三把信塞进口袋。街上没有人。他往东边走了。",
+   "chars": [
+    "张三",
+    "李四",
+    "王五",
+    "赵六"
+   ],
+   "expect": {
+    "chars_exclude": [
+     "他",
+     "她"
+    ]
+   }
+  },
+  {
+   "id": "113",
+   "category": "长程共指",
+   "text": "李四看见张三来了。屋里很暗。他没有说话。",
+   "chars": [
+    "张三",
+    "李四",
+    "王五",
+    "赵六"
+   ],
+   "expect": {
+    "chars_exclude": [
+     "他",
+     "她"
+    ]
+   }
+  },
+  {
+   "id": "114",
+   "category": "长程共指",
+   "text": "赵六等了一下午。天黑了。他站起来走了。",
+   "chars": [
+    "张三",
+    "李四",
+    "王五",
+    "赵六"
+   ],
+   "expect": {
+    "chars_exclude": [
+     "他",
+     "她"
+    ]
+   }
+  },
+  {
+   "id": "115",
+   "category": "主动直陈",
+   "text": "张三救了李四。",
+   "chars": [
+    "张三",
+    "李四"
+   ],
+   "expect": {
+    "relation": {
+     "source": "张三",
+     "target": "李四",
+     "direction": false
+    }
+   }
+  },
+  {
+   "id": "116",
+   "category": "主动直陈",
+   "text": "李四打了张三一拳。",
+   "chars": [
+    "李四",
+    "张三"
+   ],
+   "expect": {
+    "relation": {
+     "source": "李四",
+     "target": "张三",
+     "direction": false
+    }
+   }
+  },
+  {
+   "id": "117",
+   "category": "主动直陈",
+   "text": "王五把赵六扶起来。",
+   "chars": [
+    "王五",
+    "赵六"
+   ],
+   "expect": {
+    "relation": {
+     "source": "王五",
+     "target": "赵六",
+     "direction": false
+    }
+   }
+  },
+  {
+   "id": "118",
+   "category": "主动直陈",
+   "text": "老刘送走儿子。",
+   "chars": [
+    "老刘",
+    "儿子",
+    "儿子"
+   ],
+   "expect": {
+    "relation": {
+     "source": "老刘",
+     "target": "儿子",
+     "direction": false
+    }
+   }
+  },
+  {
+   "id": "119",
+   "category": "主动直陈",
+   "text": "张三骂了李四一顿。",
+   "chars": [
+    "张三",
+    "李四"
+   ],
+   "expect": {
+    "relation": {
+     "source": "张三",
+     "target": "李四",
+     "direction": false
+    }
+   }
+  },
+  {
+   "id": "120",
+   "category": "主动直陈",
+   "text": "李四帮张三扛起了麻袋。",
+   "chars": [
+    "李四",
+    "张三"
+   ],
+   "expect": {
+    "relation": {
+     "source": "李四",
+     "target": "张三",
+     "direction": false
+    }
+   }
+  }
+ ]
+}

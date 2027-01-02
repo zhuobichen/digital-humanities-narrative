@@ -111,6 +111,15 @@ def extract_directed_relations(
             if subj == obj:
                 continue
 
+            # 被动句：`李四被张三打了` 的两人顺序是「受事—施事」，直接按先后定方向
+            # 会把方向弄反（难例集「被动句」类 6 条全反就是这个原因）。
+            # 判据只看两人之间是不是「被」：`让/叫/给` 在中文里还兼致使义
+            # （「张三让李四走」是张三→李四），翻转会错，所以不纳入。
+            between = "".join(w for w, _f in toks[a_idx + 1: b_idx])
+            if between.startswith("被"):
+                subj, obj = obj, subj
+                a_idx, b_idx = b_idx, a_idx
+
             # 动词可能在两位人物之间（"楚子航骂路明非"），也可能在第二个
             # 人物之后（"路明非对楚子航说"——中文里"说"常跟在宾语后面）。
             before = toks[a_idx + 1: b_idx]
