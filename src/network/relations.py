@@ -429,6 +429,43 @@ class RelationshipExtractor(BaseRelationshipExtractor):
         """
         relations = self.extract_relations(text, characters)
 
+        # 证据去重 + 关系去重。
+        #
+        # 真实长篇上会出两种重复（跑《兄弟》426K 字实测）：
+        #   1. 同一条边的 evidence 里，同一句被重复收进来（最长的一条边 5 条证据里
+        #      有 4 条是同一个 span）——这会让「证据条数」这个指标直接失真；
+        #   2. (source,target,type) 完全相同的两条关系记录，证据也一样。
+        # 只按「位置」去重，不按人物对去重：同一对人物在不同句子的互动本来就是
+        # 多条独立证据（原报告要求「两次同文不同位置都保留」），不能合并成一条。
+        deduped: List[Relation] = []
+        seen_relations: set[tuple] = set()
+        for rel in relations:
+            evidences = getattr(rel, "evidence", None) or []
+            if evidences:
+                unique_evidence = []
+                seen_spans: set[tuple] = set()
+                for item in evidences:
+                    key = (tuple(item.span) if item.span else None, item.quote)
+                    if key in seen_spans:
+                        continue
+                    seen_spans.add(key)
+                    unique_evidence.append(item)
+                rel.evidence = unique_evidence
+            relation_key = (
+                rel.source,
+                rel.target,
+                rel.type,
+                tuple(
+                    (tuple(item.span) if item.span else None)
+                    for item in (getattr(rel, "evidence", None) or [])
+                ),
+            )
+            if relation_key in seen_relations:
+                continue
+            seen_relations.add(relation_key)
+            deduped.append(rel)
+        relations = deduped
+
         # 简单情感分析
         positive_words = {"满意", "高兴", "成功", "好", "棒", "赞", "感谢", "支持"}
         negative_words = {"不满", "生气", "失败", "差", "糟", "问题", "担心", "反对"}

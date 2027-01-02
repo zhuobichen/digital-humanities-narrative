@@ -306,4 +306,8 @@ class NarrativeAnalysisResult(BaseModel):
         description="坐标可用性说明：这次为什么没给 span（繁简转换改了字符 / "
                     "段落缺原文位置 / 已分段输入）；空串表示坐标可用",
     )
-
+    analysis_notes: List[str] = Field(
+        default_factory=list,
+        description="这次分析的可用性提示（人读）。例如「没识别到人物 → 关系图为空」，"
+                    "用来区分「这本书真没有人物关系」和「缺词典/NER 后端所以没算出来」",
+    )

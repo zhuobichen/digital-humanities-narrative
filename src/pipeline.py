@@ -477,6 +477,7 @@ class NarrativePipeline:
             asserted_event_count=len(events_asserted),
             relation_modality_counts=count_modalities(relations_all),
             relations_excluded=relations_excluded,
+            analysis_notes=_analysis_notes(characters, events_all, relations),
         )
 
         # 这里 NarrativeGenerator 需要一个字典，为了兼容我们先将其 dump
@@ -657,6 +658,32 @@ def _collect_mentions(
     return mentions
 
 
+def _analysis_notes(characters: list[str], events: list, relations: list) -> list[str]:
+    """这次结果能不能用——把「没算出来」和「本来就没有」分开说。
+
+    真实长文实测（《兄弟》426K 字）暴露的问题：机器上没装 spaCy 中文模型、调用方
+    又没给人物表时，后端起不来 NER 就降级成词典模式，而词典是空的 → characters
+    为空 → 关系图、画像、命运预测全是空。结果对象本身看不出原因，读者会以为
+    「这本书没有人物关系」。这里给一条人读的说明。
+    """
+    notes: list[str] = []
+    if not characters:
+        notes.append(
+            "没有识别到人物：既没有传入人物表（character_names），也没有可用的 NER 后端"
+            "（spaCy 中文模型或 transformers 模型）。因此关系图、人物画像、命运预测都是空的——"
+            "这不代表原文里没有人物。补词典（NarrativePipeline(character_names=[...])）"
+            "或安装 spaCy 中文模型后重跑。"
+        )
+    elif not relations:
+        notes.append(
+            f"识别到 {len(characters)} 个人物但没抽出任何关系：可能是文本太短、"
+            "或这些人名在文中从不共现。"
+        )
+    if not events:
+        notes.append("没有抽到事件：检查文本是否被截断，或触发词表是否覆盖本书的动作词。")
+    return notes
+
+
 def _remap_relation_evidence(
     relation: Any,
     chunk_index: int,
@@ -723,4 +750,3 @@ def run_document(document: Document, config: RunConfig) -> NarrativeAnalysisResu
     finally:
         config.pipeline.clear_coordinates()
     return _mark_document_source(result, document)
-
