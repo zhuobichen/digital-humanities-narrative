@@ -15,6 +15,34 @@ from .character import CharacterProfiler, LLMCharacterProfiler, RelationshipDyna
 from .narrative import DestinyPredictor, NarrativeGenerator, LLMNarrativeGenerator
 from .models import NarrativeAnalysisResult, DestinyPrediction
 
+# 时间轴演化最多切多少段（前端渲染上限，不是"数据截断"）
+MAX_TEMPORAL_STAGES = 10
+
+
+def stage_slices(sorted_indices: list[int], max_stages: int = MAX_TEMPORAL_STAGES) -> list[list[int]]:
+    """把按时间排好序的块索引切成最多 max_stages 段（比例边界）。
+
+    旧写法是 `chunk_size = n // 10` 的固定步长：n 不是 10 的整数倍时尾部块被丢掉
+    ——n=19 只纳入前 10 块、n=11 只纳入前 10 块、n=21 只纳入前 20 块——但进度条照样
+    走到 100%，末帧并不是全图。
+
+    这里改成比例边界：k = min(n, max_stages)，第 i 段取
+    `sorted_indices[i*n//k : (i+1)*n//k]`。最后一段右端恰好是 n，
+    所以末帧一定等于用全部 relations 构建的全图；k=0 时返回空列表。
+
+    Args:
+        sorted_indices: 有序的块索引（chunk_index）
+        max_stages: 最多切几段
+
+    Returns:
+        每段的块索引列表；各段并起来是原列表的一个划分（无重无漏，无空段）。
+    """
+    n = len(sorted_indices)
+    k = min(n, max_stages)
+    if k <= 0:
+        return []
+    return [list(sorted_indices[i * n // k : (i + 1) * n // k]) for i in range(k)]
+
 
 class NarrativePipeline:
     """数字人文叙事分析流水线
@@ -197,25 +225,22 @@ class NarrativePipeline:
             # 如果存在时间轴信息，生成增量图谱
             if chunk_relations:
                 sorted_indices = sorted(chunk_relations.keys())
-                # 我们最多划分 10 个时间阶段以防止前端渲染过载
-                num_stages = min(10, len(sorted_indices))
-                chunk_size = max(1, len(sorted_indices) // num_stages)
-                
+                # 最多切 10 段只是前端渲染上限；按比例划分保证每块都被纳入，
+                # 末段覆盖到最后一帧（旧写法用整除步长会丢尾部块却报 100%）
+                stage_index_groups = stage_slices(sorted_indices)
+                total_stages = len(stage_index_groups)
+
                 accumulated_rels = []
-                for stage in range(num_stages):
-                    stage_indices = sorted_indices[stage*chunk_size : (stage+1)*chunk_size]
-                    if not stage_indices:
-                        continue
-                        
+                for stage, stage_indices in enumerate(stage_index_groups, 1):
                     for idx in stage_indices:
                         accumulated_rels.extend(chunk_relations[idx])
-                        
+
                     # 构建到当前阶段的增量图谱
                     stage_G = self.network_builder.build_network(accumulated_rels, set_as_current=False)
                     stage_data = nx.node_link_data(stage_G)
                     temporal_graphs.append({
-                        "stage": stage + 1,
-                        "progress_percent": round(((stage + 1) / num_stages) * 100),
+                        "stage": stage,
+                        "progress_percent": round((stage / total_stages) * 100),
                         "graph_data": stage_data
                     })
                 
