@@ -455,8 +455,11 @@ python scripts_run_epub.py 书.epub --chars 李光头,宋钢,林红 --out out.js
 
 ### 仍然没解决的
 
-- 关系类型在真实长篇上**几乎全是 `association`**：`directed_relations` 的动词规则命中率很低，
-  「谁救了谁」的方向基本拿不到。要提升得先有真实标注（难例集）。
+- 关系类型仍靠动词词表，精度有限：全库实测 association 61% / dialogic 23.4% / affection 6.6% /
+  hostile 3.6% / kinship 2.1% / social 2.0% / hierarchical 0.8% / collaborative 0.6%。
+  **之前这里写「几乎全是 association」是错的**（当时只看了证据最多的前 10 条），已按实测更正。
+  hostile 这类更容易误判：第三方施事（「三个中学生扇他们的脸」）会被算成两人之间的边。
+  想回答「这两人什么时候闹翻」，用 `scripts_relation_arc.py` 看证据分布，别依赖类型标签。
 - `reported`（转述）占事件 22%：书里大量「他说…」被挡在「已发生」之外，规则是保守的，
   但挡对了多少需要人工标注才知道。
 - 事件判据仍是词表：表外动作不产事件；单字动作要配合已知人物表。
