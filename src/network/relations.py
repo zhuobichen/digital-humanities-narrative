@@ -11,9 +11,9 @@ from pydantic import BaseModel
 from diskcache import Cache
 from tenacity import retry, stop_after_attempt, wait_exponential, retry_if_exception_type
 
-from ..models import Relation
+from ..models import Evidence, Relation
 from ..interfaces import BaseRelationshipExtractor
-from ..base.modality import classify_modality
+from ..base.modality import ASSERTED, classify_modality
 from .sentence_relations import extract_sentence_relations
 
 class LLMRelationshipExtractor(BaseRelationshipExtractor):
@@ -310,8 +310,31 @@ class RelationshipExtractor(BaseRelationshipExtractor):
             extracted = extract_directed_relations(text, characters, min_cooccur)
         else:
             extracted = extract_sentence_relations(text, characters, min_cooccur)
-        return [
-            Relation(
+        relations: List[Relation] = []
+        for idx, item in enumerate(extracted):
+            # 证据句逐条转成 Evidence（坐标是本段文本内的局部坐标；
+            # 换回原文坐标由 pipeline 负责——那里才知道这段在原文的位置）
+            evidences = [
+                Evidence(
+                    span=(entry["start"], entry["end"]),
+                    quote=entry["quote"],
+                    modality=classify_modality(entry["quote"]),
+                )
+                for entry in (item.get("evidences") or [])
+            ]
+            if not evidences and item.get("evidence"):
+                evidences = [Evidence(
+                    span=None,
+                    quote=item["evidence"],
+                    modality=classify_modality(item["evidence"]),
+                )]
+            # 只要有一句证据是已发生的，这条边就算已发生；全不是就取首句的情态
+            modalities = [e.modality for e in evidences]
+            modality = (
+                ASSERTED if ASSERTED in modalities
+                else (modalities[0] if modalities else classify_modality(item.get("evidence", "")))
+            )
+            relations.append(Relation(
                 source=item["source"],
                 target=item["target"],
                 type=item["type"],
@@ -321,10 +344,10 @@ class RelationshipExtractor(BaseRelationshipExtractor):
                 location="未知",
                 # 证据句是条件/否定/转述/愿望时，这条边不算"真的互动过"
                 # （情态判定见 base/modality.py；下游默认只让 asserted 进图）
-                modality=classify_modality(item.get("evidence", "")),
-            )
-            for idx, item in enumerate(extracted)
-        ]
+                modality=modality,
+                evidence=evidences,
+            ))
+        return relations
 
     def _extract_relations_by_window(
         self, text: str, characters: list[str]

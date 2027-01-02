@@ -3,7 +3,7 @@
 使用 Pydantic 定义核心数据结构，提供强类型校验和自动序列化。
 """
 
-from typing import List, Dict, Optional, Any, Literal
+from typing import List, Dict, Optional, Any, Literal, Tuple
 from datetime import datetime
 from pydantic import BaseModel, Field
 
@@ -53,6 +53,35 @@ class Event(BaseModel):
                     "reported 转述 / wish 愿望；下游「已发生」类计算默认只认 asserted",
     )
 
+    # ---- 证据坐标：能回指原句（见 base/document.py 的坐标契约） ----
+    span: Optional[Tuple[int, int]] = Field(
+        default=None,
+        description="事件所在句在**原文**里的 [start, end) 码点坐标（左闭右开）；"
+                    "已分段输入（run(list[str])）没有原文可回切时为 None，不伪造坐标",
+    )
+    quote: str = Field(
+        default="",
+        description="原文切片，必须满足 raw[span[0]:span[1]] == quote；"
+                    "没有坐标时退回本事件的句子文本（已分段输入的旧语义）",
+    )
+
+
+class Evidence(BaseModel):
+    """一条证据：指向原文的坐标 + 原话切片。
+
+    契约（硬）：``quote == raw[span[0]:span[1]]``。``span`` 是**原文**的 Unicode
+    码点下标、左闭右开；已分段输入（没有原文）时 ``span is None`` 且 ``quote``
+    就是当时喂进抽取器的那句文本（旧语义，不伪造坐标）。
+    """
+    span: Optional[Tuple[int, int]] = Field(
+        default=None, description="原文中的 [start, end) 码点坐标；无原文时为 None"
+    )
+    quote: str = Field(default="", description="原文切片，raw[span] 必须等于它")
+    modality: Literal[
+        "asserted", "conditional", "negated", "reported", "wish"
+    ] = Field(default="asserted", description="这句证据的情态")
+    chunk_index: int = Field(default=-1, description="证据句所属文本块的索引")
+
 
 class Relation(BaseModel):
     """人物关系互动
@@ -78,6 +107,12 @@ class Relation(BaseModel):
         default="asserted",
         description="证据句的情态；asserted（已发生）才默认进网络图/时间轴，"
                     "其余在 relations_excluded 里可查",
+    )
+    evidence: List[Evidence] = Field(
+        default_factory=list,
+        description="这条关系在原文里的证据句，**一对人物多次互动就保留多条**；"
+                    "每条带 [start, end) 码点坐标与原话切片，"
+                    "从图里的一条边能顺着它查到原句",
     )
 
 # ==========================================
@@ -233,4 +268,9 @@ class NarrativeAnalysisResult(BaseModel):
                     "已分段输入时是 [None] * num_texts，不伪造坐标",
     )
     num_chapters: int = Field(default=0, description="文档章节数；已分段输入时为 0")
+    coordinate_note: str = Field(
+        default="",
+        description="坐标可用性说明：这次为什么没给 span（繁简转换改了字符 / "
+                    "段落缺原文位置 / 已分段输入）；空串表示坐标可用",
+    )
 

@@ -12,6 +12,7 @@ from .base.alias_rules import build_explicit_mapping, merge_into_canonical
 from .base.document import Document
 from .base.entity_filter import filter_persons
 from .base.modality import ASSERTED, count_modalities, filter_asserted
+from .base.offset_map import apply_aliases
 from .network import RelationshipExtractor, LLMRelationshipExtractor, CharacterNetworkBuilder, NetworkVisualizer
 from .plot import TimelineExtractor, CausalChainAnalyzer
 from .character import CharacterProfiler, LLMCharacterProfiler, RelationshipDynamicsAnalyzer
@@ -109,11 +110,37 @@ class NarrativePipeline:
         self.explicit_mapping = explicit_mapping
         # 情态门：默认只把 asserted（已发生）喂给"已发生"类计算
         self.include_non_asserted = include_non_asserted
+        # 原文坐标上下文：(raw, chunk_spans)；由 run_document 用 with 语句临时设置
+        self._coordinates: tuple[
+            Optional[str], Optional[list[Optional[tuple[int, int]]]]
+        ] = (None, None)
         # 书名用于挑选"非人物停用表"（卡塞尔这类地名/组织名不该进图谱）
         self.book = ""
         self.causal_analyzer = CausalChainAnalyzer()
         self.dynamics_analyzer = RelationshipDynamicsAnalyzer()
         self.destiny_predictor = DestinyPredictor()
+
+    def set_coordinates(
+        self,
+        raw: Optional[str],
+        chunk_spans: Optional[list[Optional[tuple[int, int]]]],
+    ) -> None:
+        """临时把「原文 + 每段在原文里的坐标」挂到下一次 run() 上。
+
+        为什么用旁路而不是 ``run()`` 的参数：``run_document`` 必须保持
+        ``pipeline.run(texts, book=..., verbose=...)`` 的调用形状（CLI/API 入口测试
+        按这个形状断言 pipeline 被怎么调用），而坐标只对这一次运行有意义。
+        用完必须 ``clear_coordinates()``（``run_document`` 用 try/finally 保证）。
+
+        直接调用 ``run()`` 的人不必走这条路：显式传 ``raw=`` / ``chunk_spans=`` 更清楚。
+        同一实例串行跑不会串味；并发跑同一实例会互相覆盖——API/CLI 现在都是每任务
+        新建一个 pipeline 实例。
+        """
+        self._coordinates = (raw, chunk_spans)
+
+    def clear_coordinates(self) -> None:
+        """清掉 ``set_coordinates`` 挂的原文坐标。"""
+        self._coordinates = (None, None)
 
     def run(
         self,
@@ -121,6 +148,8 @@ class NarrativePipeline:
         book: str = "",
         verbose: bool = True,
         include_non_asserted: Optional[bool] = None,
+        raw: Optional[str] = None,
+        chunk_spans: Optional[list[Optional[tuple[int, int]]]] = None,
     ) -> NarrativeAnalysisResult:
         """执行完整分析流水线（兼容入口：调用方已经分好段）
 
@@ -135,6 +164,11 @@ class NarrativePipeline:
             verbose: 是否打印进度
             include_non_asserted: 是否让条件/否定/转述/愿望也参与"已发生"类计算。
                 None = 用实例上的默认值（默认 False，只认 asserted）
+            raw: 原文（可选）。给了它 + chunk_spans，事件/关系证据就会带
+                ``span``（原文码点坐标）与 ``quote``（原文切片）；不给就 span=None，
+                不伪造坐标
+            chunk_spans: 与 ``texts`` 等长，每段在 ``raw`` 里的 [start, end)；
+                某段给 None 表示这段没有原文坐标
 
         Returns:
             完整的 NarrativeAnalysisResult 对象
@@ -142,12 +176,23 @@ class NarrativePipeline:
         include_non_asserted = (
             self.include_non_asserted if include_non_asserted is None else include_non_asserted
         )
+        # ---- 原文坐标上下文 ----
+        # run_document 用 ``with pipeline.coordinates(...)`` 把「原文 + 每段起点」递进来
+        # （这样 pipeline.run 的调用形状不变）；直接调用 run() 的人也可以显式传
+        # raw= / chunk_spans=。两者都没有 → 没有原文可回切，span 一律 None。
+        context_raw, context_spans = self._coordinates
+        source_raw = raw if raw is not None else context_raw
+        source_spans = chunk_spans if chunk_spans is not None else context_spans
+        coordinate_note = ""
+
         # ---- Phase 0: 文本预处理 ----
         converted_texts = texts
         if self.convert_traditional:
             if verbose:
                 print("[Phase 0/5] 繁体→简体转换...")
             converted_texts = [self.text_processor.traditional_to_simplified(t) for t in texts]
+        # 繁→简改了字符的话，段内局部下标就和原文对不上（坐标不可信）
+        texts_unchanged = converted_texts == texts
 
         # ---- Phase 1: 基础提取 ----
         if verbose:
@@ -170,29 +215,57 @@ class NarrativePipeline:
             alias_groups = self.alias_resolver.resolve_aliases(all_text, raw_characters)
             characters = self.alias_resolver.merge_aliases(raw_characters, alias_groups)
 
-        # 统一文本中的称呼（将别名替换为规范名）
+        # 统一文本中的称呼（将别名替换为规范名）。
+        # 只改**分析用的副本**：逐块留下「规范名文本 → 原文」的下标映射，
+        # 这样下游的 span/quote 仍然从原文切，原称谓（阿禾）不会被改掉。
         alias_map = {}
         for group in alias_groups:
             canonical = group["canonical_name"]
             for alias in group["aliases"]:
                 if alias != canonical:
                     alias_map[alias] = canonical
-                
-        # 按别名长度降序排序
-        sorted_aliases = sorted(alias_map.keys(), key=len, reverse=True)
-        
-        def replace_aliases(text: str) -> str:
-            # 别名按长度降序，单遍替换：长别名先替换成规范名，短别名不会再命中
-            # 规范名的内部子串（例如"诺诺"→"陈墨瞳"之后，不会再被其他别名拆开）。
-            for alias in sorted_aliases:
-                text = text.replace(alias, alias_map[alias])
-            return text
 
-        all_text = replace_aliases(all_text)
-        converted_texts = [replace_aliases(t) for t in converted_texts]
+        offset_maps = [apply_aliases(chunk, alias_map) for chunk in converted_texts]
+        converted_texts = [offset_map.text for offset_map in offset_maps]
+        all_text = "\n".join(converted_texts)
+
+        # ---- 原文坐标能不能用？三个前提 ----
+        # 1. 有原文；2. 每段都知道自己在原文里的起点；3. 繁→简没有改字符
+        #    （改了字符，段内局部下标就和原文对不上，这种时候宁可没有坐标）
+        spans_usable = (
+            source_raw is not None
+            and source_spans is not None
+            and len(source_spans) == len(converted_texts)
+            and texts_unchanged
+            and all(span is not None for span in source_spans)
+        )
+        if source_raw is not None and not spans_usable:
+            coordinate_note = (
+                "（未提供可用原文坐标：繁简转换改了字符或段落缺原文位置，"
+                "span 留空而不猜测）"
+            )
+
+        def _build_remapper(index: int):
+            """把第 index 段的局部坐标换回原文坐标；换不出来就返回 None。"""
+            if not spans_usable:
+                return None
+            offset_map = offset_maps[index]
+            base = source_spans[index][0]
+
+            def remap(start: int, end: int) -> Optional[tuple[int, int]]:
+                mapped = offset_map.to_source(start, end)
+                if mapped is None:
+                    return None
+                return (base + mapped[0], base + mapped[1])
+
+            return remap
+
+        remappers = [_build_remapper(index) for index in range(len(converted_texts))]
 
         if verbose:
             print(f"  识别到 {len(characters)} 个独立人物（原始 {len(raw_characters)} 个实体）")
+            if alias_map:
+                print(f"  别名归一（只改分析副本，quote 仍取原文）：{alias_map}")
 
         # ---- Phase 1.5: 存储到 RAG 向量数据库 ----
         if verbose:
@@ -219,6 +292,11 @@ class NarrativePipeline:
             # 注入所属的块索引，用于后续时间轴演化分析
             for r in rels:
                 r.chunk_index = i
+                # 证据句的局部坐标换回原文坐标，quote 从原文切（原话不被别名改写）；
+                # 换不回来（没有原文）时 span 归 None——局部下标不是原文坐标，不能冒充
+                _remap_relation_evidence(
+                    r, i, source_raw or "", remappers[i] if spans_usable else None
+                )
             relations.extend(rels)
             if verbose:
                 print(f"  块 {i+1}/{len(converted_texts)} 提取完毕, 新增关系数: {len(rels)}")
@@ -302,7 +380,14 @@ class NarrativePipeline:
         if verbose:
             print("[Phase 3/5] 时间线与因果分析...")
 
-        events = self.timeline_extractor.extract_events(converted_texts, characters)
+        events = self.timeline_extractor.extract_events(
+            converted_texts, characters, remappers
+        )
+        if spans_usable and source_raw is not None:
+            # quote 一律从原文切：raw[span[0]:span[1]] == quote 是硬契约
+            for event in events:
+                if event.span is not None:
+                    event.quote = source_raw[event.span[0]:event.span[1]]
         # 情态门（事件）：因果链 / 叙事弧 / 命运预测都是"基于已发生"的计算，
         # 条件句、否定句、转述句里的动作不能当事实。非 asserted 的事件仍全量
         # 留在 result.events 里（带 modality），不悄悄删。
@@ -363,6 +448,7 @@ class NarrativePipeline:
             source_note="已分段输入：调用方直接给出了段落列表，没有原文坐标可回切",
             chunk_spans=[None] * len(texts),
             num_chapters=0,
+            coordinate_note=coordinate_note,
             # 情态门：默认只认 asserted，被挡下的关系单独列出、事件全量保留
             include_non_asserted=include_non_asserted,
             modality_counts=count_modalities(events_all),
@@ -498,6 +584,31 @@ def _mark_document_source(result: Any, document: Document) -> Any:
     return result
 
 
+def _remap_relation_evidence(
+    relation: Any,
+    chunk_index: int,
+    raw: str,
+    remap,
+) -> None:
+    """把一条关系的证据句坐标换回原文，``quote`` 取原文切片。
+
+    - 抽取器没给局部坐标（``span is None``，例如 LLM 分支或第三方抽取器）→
+      保持 ``span=None``，``quote`` 保留它自己的句子，不猜测位置；
+    - ``remap`` 返回 None（换算不了）→ 同样留空。
+    """
+    for item in getattr(relation, "evidence", None) or []:
+        item.chunk_index = chunk_index
+        if item.span is None or remap is None:
+            item.span = None
+            continue
+        mapped = remap(item.span[0], item.span[1])
+        if mapped is None:
+            item.span = None
+            continue
+        item.span = mapped
+        item.quote = raw[mapped[0]:mapped[1]]
+
+
 def run_document(document: Document, config: RunConfig) -> NarrativeAnalysisResult:
     """按带坐标的文档跑一遍流水线，并在结果里保留块级原文坐标。
 
@@ -520,6 +631,14 @@ def run_document(document: Document, config: RunConfig) -> NarrativeAnalysisResu
         # 只有显式打开才透传：默认值与 pipeline 的默认一致（只认 asserted），
         # 不必给每个入口的 run(...) 调用形状都多塞一个恒为 False 的参数。
         run_kwargs["include_non_asserted"] = True
-    result = config.pipeline.run(texts, **run_kwargs)
+    # 原文坐标用旁路递进去，保持 pipeline.run(texts, book=, verbose=) 的调用形状
+    config.pipeline.set_coordinates(
+        document.raw,
+        [paragraph.span for paragraph in document.paragraphs],
+    )
+    try:
+        result = config.pipeline.run(texts, **run_kwargs)
+    finally:
+        config.pipeline.clear_coordinates()
     return _mark_document_source(result, document)
 

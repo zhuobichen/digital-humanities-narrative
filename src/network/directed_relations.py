@@ -20,7 +20,7 @@ import re
 import jieba
 import jieba.posseg as pseg
 
-from .sentence_relations import DEFAULT_TYPE, PREDICATE_RULES, split_sentences
+from .sentence_relations import DEFAULT_TYPE, PREDICATE_RULES, split_sentences_with_spans
 
 # 动词 → 关系类型（比句级版更细：这里能区分方向，所以可以按动作语义细化）
 VERB_TYPE_RULES: list[tuple[str, tuple[str, ...]]] = [
@@ -82,14 +82,17 @@ def extract_directed_relations(
         min_cooccur: 同一 (主体,客体,类型) 至少出现几次才保留
 
     Returns:
-        [{source, target, type, weight, evidence}]，按 weight 降序
+        [{source, target, type, weight, evidence, evidences}]，按 weight 降序；
+        ``evidences`` 收集**每一句**支持这条边的原句（带本段文本内坐标），
+        同一对人物的多次互动各留一条，不压成首句。
     """
     names = sorted({c for c in characters if c}, key=len, reverse=True)
     _ensure_dict(names)
 
     bucket: dict[tuple[str, str, str], dict] = {}
 
-    for sentence in split_sentences(text):
+    for sentence_start, sentence_end in split_sentences_with_spans(text):
+        sentence = text[sentence_start:sentence_end]
         toks = _tokens(sentence)
         if not toks:
             continue
@@ -124,6 +127,11 @@ def extract_directed_relations(
                 rel_type = _verb_type_between(span) if span else DEFAULT_TYPE
 
             key = (subj, obj, rel_type)
+            evidence_item = {
+                "start": sentence_start,
+                "end": sentence_end,
+                "quote": sentence,
+            }
             item = bucket.get(key)
             if item is None:
                 bucket[key] = {
@@ -132,9 +140,11 @@ def extract_directed_relations(
                     "type": rel_type,
                     "weight": 1,
                     "evidence": sentence[:120],
+                    "evidences": [evidence_item],
                 }
             else:
                 item["weight"] += 1
+                item["evidences"].append(evidence_item)
 
     relations = [r for r in bucket.values() if r["weight"] >= min_cooccur]
     relations.sort(key=lambda r: (-r["weight"], r["source"], r["target"]))
@@ -155,10 +165,12 @@ def to_undirected(relations: list[dict]) -> list[dict]:
                 "type": r["type"],
                 "weight": r["weight"],
                 "evidence": r["evidence"],
+                "evidences": list(r.get("evidences") or []),
                 "directions": [{"from": r["source"], "to": r["target"], "type": r["type"]}],
             }
         else:
             item["weight"] += r["weight"]
+            item["evidences"].extend(r.get("evidences") or [])
             item["directions"].append(
                 {"from": r["source"], "to": r["target"], "type": r["type"]}
             )

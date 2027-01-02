@@ -20,11 +20,14 @@
 
 import re
 from datetime import datetime, timedelta
-from typing import Any, Optional, List
+from typing import Any, Callable, Optional, List
 
-from ..base.document import split_sentences
+from ..base.document import split_sentence_spans
 from ..base.modality import classify_modality
 from ..models import Event, TimeInfo
+
+# 把「本段文本内的局部坐标」换成「原文坐标」的函数；换不出来就给 None（不伪造）
+SpanRemapper = Callable[[int, int], Optional[tuple[int, int]]]
 
 # 触发词：动作 / 互动 / 状态变化（多字词，出现即视为"发生了事"）
 ACTION_TRIGGERS = frozenset({
@@ -113,6 +116,7 @@ class TimelineExtractor:
         self,
         texts: list[str],
         characters: Optional[list[str]] = None,
+        remappers: Optional[list[Optional[SpanRemapper]]] = None,
     ) -> List[Event]:
         """从文本列表中提取事件
 
@@ -123,6 +127,10 @@ class TimelineExtractor:
         Args:
             texts: 文本列表（通常一段一项）
             characters: 已知人物列表（可选；参与判定"明确参与者行动"与事件参与者）
+            remappers: 可选，与 ``texts`` 等长。``remappers[i](start, end)`` 把第 i 段
+                里的局部坐标换成**原文**坐标；给出时事件会带 ``span``
+                （没给出、或 remapper 返回 None 时 ``span is None``，不伪造坐标）。
+                ``quote`` 由调用方从原文切——那段文本在原文里的位置只有调用方知道。
 
         Returns:
             按时间排序的 Event 列表
@@ -131,9 +139,10 @@ class TimelineExtractor:
         # 文内绝对时间的滚动锚点：从外部锚点起步，读到绝对时间就更新
         anchor = self.base_time
 
-        for text in texts:
+        for text_index, text in enumerate(texts):
             if not text or not text.strip():
                 continue
+            remap = remappers[text_index] if remappers else None
 
             # 时间词只提供时间：先在这一段找绝对时间，找到就更新锚点
             absolute = self._extract_absolute_time(text, anchor)
@@ -142,11 +151,13 @@ class TimelineExtractor:
 
             paragraph_time = absolute or self._extract_relative_time(text, anchor)
 
-            for sentence in split_sentences(text):
+            for local_start, local_end in split_sentence_spans(text):
+                sentence = text[local_start:local_end]
                 if not self._has_trigger(sentence, characters):
                     continue
                 time_info = self._extract_time(sentence, anchor) or paragraph_time
                 sentence_text = sentence.strip()
+                span = remap(local_start, local_end) if remap is not None else None
                 events.append(Event(
                     time=time_info,
                     characters=[c for c in characters if c in sentence] if characters else [],
@@ -155,6 +166,10 @@ class TimelineExtractor:
                     # 「有动作」≠「发生了」：条件/否定/转述/愿望单标出来，
                     # 下游默认只认 asserted（见 base/modality.py）
                     modality=classify_modality(sentence_text),
+                    span=span,
+                    # 有原文坐标时 quote 由调用方用原文切（保证 quote 是原话）；
+                    # 没有坐标就退回这句话本身（已分段输入的旧语义）
+                    quote="" if span is not None else sentence_text,
                 ))
 
         # 按时间排序：有时间的排前面，无时间的排后面

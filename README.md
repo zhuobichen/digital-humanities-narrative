@@ -48,7 +48,7 @@ streamlit run app.py
 
 ```bash
 pip install -r requirements.txt && pip install pytest
-python -m pytest tests -q      # 128 passed
+python -m pytest tests -q      # 139 passed
 ```
 
 - `tests/conftest.py` 提供 NER / 别名 / 关系 / 事件 / 画像 / 链路的夹具。
@@ -306,3 +306,56 @@ print(summarize_review(candidates, kept))
   被提到」，不是「发生在他身上的事」；按情态过滤会让「他从没救过人」里的人物凭空
   消失。基于事件的统计请看 `modality_counts`。
 - 情态只到句级。句内小句混排（「他没说许舟救了阿禾」）会整句判 negated。
+## 证据坐标：事件与关系都能回指原句（2027-01）
+
+`run_document` 原来只把坐标留在**块**（章/段）级，`events`/`relations` 自己没有位置，
+所以界面/报告没法「点开一条关系查到原句」。现在两层都带坐标。
+
+### 契约（硬）
+
+| 字段 | 含义 |
+|---|---|
+| `Event.span` | 事件所在句在**原文**里的 `(start, end)`，Unicode 码点、左闭右开 |
+| `Event.quote` | 原文切片，`raw[span[0]:span[1]] == quote` 必须成立 |
+| `Relation.evidence` | 证据句列表 `[{span, quote, modality, chunk_index}]`，**一对人物多次互动就多条** |
+| `result.coordinate_note` | 这次为什么没有坐标（空串 = 坐标可用） |
+
+测试逐条断言（`tests/test_evidence_spans.py`）：中文、标点（。！？「」）、换行都在切片内
+原样保留；坐标必须整段落在某个段落内（跨段即算错）；emoji 存在时下标仍是码点不是 UTF-16。
+
+### 能跑的例子：从图上一条边查到原句
+
+```python
+doc = parse_document(raw)
+res = run_document(doc, RunConfig(pipeline=NarrativePipeline(...), verbose=False))
+
+for rel in res.relations:                     # 图里的边就是这些关系
+    for ev in rel.evidence:
+        assert raw[ev.span[0]:ev.span[1]] == ev.quote      # 回指原句，逐字对齐
+```
+
+`tests/test_evidence_spans.py::test_graph_edge_can_be_traced_back_to_the_original_sentence`
+就是拿**末帧时间轴图谱的每条边**反查 `relations`，再逐条回切原文的。
+
+### 已分段输入不伪造坐标
+
+`run(list[str])` 没有原文可回切：`Event.span is None`、`Event.quote` 退回句子本身
+（旧语义），关系证据的局部下标也一律置 None——局部下标不是原文坐标，不能冒充。
+
+### 别名替换时的坐标怎么来的
+
+流水线为了分析会把「阿禾」换成「林禾」。换完如果只留新文本，坐标就没法换回原文，
+`quote` 也会变成改过的称呼。所以替换在 `src/base/offset_map.py` 里做，**同时产出
+一张 `新文本第 i 字 ← 原文哪一段` 的映射表**：
+
+```python
+from src.base.offset_map import apply_aliases
+m = apply_aliases("阿禾来了", {"阿禾": "林禾"})
+m.text              # '林禾来了'
+m.to_source(0, 2)   # (0, 2) → 原文的「阿禾」
+m.mentions()        # [{'span': (0, 2), 'raw_name': '阿禾', 'canonical_name': '林禾'}]
+```
+
+替换语义与旧的「逐别名按长度降序 `str.replace`」逐字一致（有测试锁定），
+所以分析结果不变，只是多了坐标。原文被视为**只读**：任何 `quote` / `span` / 证据都
+从原文切，绝不来自被替换后的文本。

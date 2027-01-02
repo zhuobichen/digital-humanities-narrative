@@ -30,10 +30,34 @@ PREDICATE_RULES: list[tuple[str, tuple[str, ...]]] = [
 DEFAULT_TYPE = "association"
 
 
+def split_sentences_with_spans(text: str) -> list[tuple[int, int]]:
+    """按句末标点切句，返回 ``text`` 内的 (start, end) 码点区间。
+
+    语义与 ``split_sentences`` **逐个一致**（同样的分隔符、同样的 strip、
+    同样丢掉长度 < 2 的碎片），差别只是这里给出坐标而不是字符串——
+    下游要靠它把证据句定位回原文。
+    """
+    spans: list[tuple[int, int]] = []
+    position = 0
+    for match in SENTENCE_END.finditer(text):
+        spans.append((position, match.start()))
+        position = match.end()
+    spans.append((position, len(text)))
+
+    trimmed: list[tuple[int, int]] = []
+    for start, end in spans:
+        while start < end and text[start].isspace():
+            start += 1
+        while end > start and text[end - 1].isspace():
+            end -= 1
+        if end - start >= 2:
+            trimmed.append((start, end))
+    return trimmed
+
+
 def split_sentences(text: str) -> list[str]:
     """按句末标点切句，保留有内容的句子。"""
-    parts = [p.strip() for p in SENTENCE_END.split(text)]
-    return [p for p in parts if len(p) >= 2]
+    return [text[start:end] for start, end in split_sentences_with_spans(text)]
 
 
 def detect_relation_type(sentence: str) -> str:
@@ -57,12 +81,16 @@ def extract_sentence_relations(
         min_cooccur: 至少共现多少句才保留这条边，默认 1（全留），调大可去掉偶发边
 
     Returns:
-        [{source, target, type, weight, evidence}]，按 weight 降序
+        [{source, target, type, weight, evidence, evidences}]，按 weight 降序。
+        ``evidence`` 是首句证据（兼容旧调用方）；``evidences`` 是**每一句**触发
+        这条边的句子，带本段文本内的 ``{start, end, quote}``——一对人物多次互动
+        不会被压成一句，下游要能逐条回指原句。
     """
     names = [c for c in characters if c]
     pairs: dict[tuple[str, str], dict] = {}
 
-    for sentence in split_sentences(text):
+    for sentence_start, sentence_end in split_sentences_with_spans(text):
+        sentence = text[sentence_start:sentence_end]
         present = [n for n in names if n in sentence]
         if len(present) < 2:
             continue
@@ -79,9 +107,19 @@ def extract_sentence_relations(
                         "type": rel_type,
                         "weight": 1,
                         "evidence": sentence[:120],
+                        "evidences": [{
+                            "start": sentence_start,
+                            "end": sentence_end,
+                            "quote": sentence,
+                        }],
                     }
                 else:
                     item["weight"] += 1
+                    item["evidences"].append({
+                        "start": sentence_start,
+                        "end": sentence_end,
+                        "quote": sentence,
+                    })
                     # 类型只保留"更具体"的：association 会被后续具体谓词覆盖
                     if item["type"] == DEFAULT_TYPE and rel_type != DEFAULT_TYPE:
                         item["type"] = rel_type
